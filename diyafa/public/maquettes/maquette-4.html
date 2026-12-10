@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maquette 4 — HELYS Night Audit (Style OPERA Cloud & Console Sombre)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #0B1120;
+      --surface: #111827;
+      --surface-2: #172033;
+      --ink: #F1F5F9;
+      --muted: #94A3B8;
+      --line: #1F2937;
+      --accent: #38BDF8;
+      --accent-ink: #082F49;
+      --green: #4ADE80;
+      --amber: #FBBF24;
+      --red: #F87171;
+      --row-hover: #182338;
+    }
+    :root[data-theme="light"] {
+      --bg: #F1F5F9;
+      --surface: #FFFFFF;
+      --surface-2: #F8FAFC;
+      --ink: #0F172A;
+      --muted: #475569;
+      --line: #CBD5E1;
+      --accent: #0284C7;
+      --accent-ink: #FFFFFF;
+      --green: #15803D;
+      --amber: #B45309;
+      --red: #B91C1C;
+      --row-hover: #F8FAFC;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: var(--bg); color: var(--ink); font-family: 'Public Sans', sans-serif; font-size: 13px; line-height: 1.45; letter-spacing: 0.008em; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+
+    /* Compact Enterprise Header */
+    .topbar {
+      height: 54px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .brand { font-family: 'Bricolage Grotesque', sans-serif; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+    .nav { display: flex; gap: 20px; }
+    .nav-link { background: none; border: none; color: var(--muted); font-weight: 600; font-size: 13px; padding: 6px 0; border-bottom: 2px solid transparent; white-space: nowrap; }
+    .nav-link.active { color: var(--ink); border-bottom-color: var(--accent); }
+    .topbar-act { display: flex; align-items: center; gap: 10px; }
+    .btn-ghost {
+      height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--surface-2);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .btn-accent {
+      height: 32px;
+      padding: 0 14px;
+      border: none;
+      border-radius: 5px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 700;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .shell { max-width: 1440px; margin: 0 auto; padding: 18px 22px 32px; display: flex; flex-direction: column; gap: 16px; }
+
+    /* High-density 5-column KPI Bar */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+    .kpi { padding: 12px 16px; border-right: 1px solid var(--line); }
+    .kpi:last-child { border-right: none; }
+    .kpi-k { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .kpi-v { font-size: 20px; font-weight: 700; margin-top: 2px; }
+    .kpi-d { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* Main Split: Dense Operational Grid + Night Audit / G50 Drawer */
+    .grid-2 { display: grid; grid-template-columns: 1fr 370px; gap: 16px; align-items: start; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .panel-head {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .panel-head h2 { font-family: 'Bricolage Grotesque', sans-serif; font-size: 14px; font-weight: 700; }
+    .search {
+      height: 30px;
+      width: 220px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 12px;
+    }
+
+    table.dense { width: 100%; border-collapse: collapse; }
+    table.dense th {
+      padding: 9px 12px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-2);
+    }
+    table.dense td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+    table.dense tr:last-child td { border-bottom: none; }
+    table.dense tbody tr:hover { background: var(--row-hover); }
+    .right { text-align: right !important; }
+    .st-ok { color: var(--green); font-weight: 600; }
+    .st-warn { color: var(--amber); font-weight: 600; }
+    .st-err { color: var(--red); font-weight: 600; }
+
+    /* Night Audit / G50 Right Console */
+    .audit-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .line-item { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+    .line-item:last-child { border-bottom: none; }
+    .audit-total { display: flex; justify-content: space-between; padding-top: 8px; font-size: 14px; font-weight: 700; }
+    .input-row { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+    .input-row label { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .input-row input {
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    .mini-btn {
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .mini-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    @media (max-width: 1100px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">HELYS Audit Console</span>
+    <nav class="nav" aria-label="Modules audit">
+      <button class="nav-link active" type="button" data-tab="all">In-House & Folios</button>
+      <button class="nav-link" type="button" data-tab="due">Soldes ouverts</button>
+      <button class="nav-link" type="button" data-tab="foreign">Police 24h</button>
+      <button class="nav-link" type="button" data-tab="corp">Corporate B2B</button>
+    </nav>
+    <div class="topbar-act">
+      <button class="btn-ghost" id="theme-toggle" type="button">Mode Jour</button>
+      <button class="btn-accent" id="close-shift-top" type="button">Clôture Night Audit</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="kpi-grid" aria-label="Métriques Night Audit">
+      <div class="kpi">
+        <div class="kpi-k">Occupation réelle</div>
+        <div class="kpi-v num">82,5%</div>
+        <div class="kpi-d">33 / 40 chambres · RevPAR 9 840 DA</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-k">CA Hébergement HT</div>
+        <div class="kpi-v num">358 200 DA</div>
+        <div class="kpi-d">TVA 9% : 32 238 DA · Séjour : 5 400 DA</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-k">Caisse Espèces</div>
+        <div class="kpi-v num" id="k-cash">118 750 DA</div>
+        <div class="kpi-d">Timbre 2026 collecté : 1 780 DA</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-k">Banque (TPE / Vir / Chq)</div>
+        <div class="kpi-v num">245 000 DA</div>
+        <div class="kpi-d">Exonéré timbre · Réf. bancaires OK</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-k">Statut Journée</div>
+        <div class="kpi-v" id="k-status" style="color:var(--green)">Ouverte</div>
+        <div class="kpi-d" id="k-status-sub">Écritures autorisées · Shift Nuit</div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Registre opérationnel & Contrôle des folios</h2>
+          <input class="search" id="tbl-search" type="search" placeholder="Filtrer chambre, client, facture..." aria-label="Filtrer les folios" />
+        </div>
+        <div style="overflow-x:auto">
+          <table class="dense">
+            <thead>
+              <tr>
+                <th>Ch.</th>
+                <th>Client / Société</th>
+                <th>Facture</th>
+                <th>Statut</th>
+                <th>Mode / Réf.</th>
+                <th class="right">TTC (DA)</th>
+                <th class="right">Solde (DA)</th>
+                <th class="right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="audit-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <aside class="panel" aria-label="Clôture de caisse et G50">
+        <div class="panel-head">
+          <h2>Clôture Caisse & Synthèse G50</h2>
+          <span class="num" style="font-size:11px;color:var(--muted)">09/12/2026</span>
+        </div>
+        <div class="audit-body">
+          <div class="line-item"><span style="color:var(--muted)">Fond de caisse initial</span><span class="num">15 000 DA</span></div>
+          <div class="line-item"><span style="color:var(--muted)">Encaissements espèces nets</span><span class="num" id="a-cash-net">118 750 DA</span></div>
+          <div class="line-item"><span style="color:var(--muted)">Solde espèces théorique</span><strong class="num" id="a-expected">133 750 DA</strong></div>
+          <div class="line-item"><span style="color:var(--muted)">TVA collectée (445700)</span><span class="num">32 238 DA</span></div>
+          <div class="line-item"><span style="color:var(--muted)">Taxe de séjour (447000)</span><span class="num">5 400 DA</span></div>
+          <div class="line-item"><span style="color:var(--muted)">Timbre espèces 2026 (445800)</span><span class="num">1 780 DA</span></div>
+          <div class="line-item"><span style="color:var(--muted)">Équilibre journal SCF</span><span class="st-ok num">Débit = Crédit</span></div>
+
+          <div class="input-row">
+            <label for="counted-cash">Espèces comptées en caisse (DA)</label>
+            <input class="num" id="counted-cash" type="number" value="133750" />
+          </div>
+          <div class="audit-total">
+            <span>Écart de caisse</span>
+            <span class="num" id="variance-val" style="color:var(--green)">0 DA</span>
+          </div>
+          <button class="btn-accent" id="confirm-close-btn" type="button" style="height:38px;width:100%">Verrouiller et clôturer le 09/12/2026</button>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script>
+    const rows = [
+      { room: '101', guest: 'Karim Benali', inv: 'FAC-2026-0412', status: 'En séjour', method: 'TPE · #8821', ttc: 28500, due: 0, foreign: false, corp: false },
+      { room: '102', guest: 'Claire Moreau', inv: 'En attente', status: 'Arrivée', method: 'Espèces (1,5%)', ttc: 42630, due: 32630, foreign: true, corp: false },
+      { room: '201', guest: 'Yasmine Mansouri', inv: 'FAC-2026-0413', status: 'En séjour', method: 'Espèces (1,5%)', ttc: 50750, due: 25750, foreign: false, corp: false },
+      { room: '204', guest: 'SARL Cevital · H. Amrani', inv: 'FAC-2026-0414', status: 'En séjour', method: 'Virement · BNA-102', ttc: 72000, due: 0, foreign: false, corp: true },
+      { room: '205', guest: 'Marco Bellini', inv: 'FAC-2026-0415', status: 'En séjour', method: 'Espèces (1,5%)', ttc: 38063, due: 0, foreign: true, corp: false },
+      { room: '301', guest: 'Sonatrach · Dir. Est', inv: 'FAC-2026-0416', status: 'Départ', method: 'Chèque · CPA-774', ttc: 96000, due: 0, foreign: false, corp: true },
+      { room: '302', guest: 'Nadia Bencheikh', inv: 'En attente', status: 'En séjour', method: 'Espèces (1%)', ttc: 19190, due: 19190, foreign: false, corp: false },
+    ];
+
+    let activeTab = 'all';
+    let query = '';
+    let cashNet = 118750;
+    let dayClosed = false;
+
+    function fmt(n) { return `${Math.round(n).toLocaleString('fr-FR')} DA`; }
+
+    function updateVariance() {
+      const expected = 15000 + cashNet;
+      const counted = Number(document.getElementById('counted-cash').value || 0);
+      const diff = counted - expected;
+      document.getElementById('a-cash-net').textContent = fmt(cashNet);
+      document.getElementById('a-expected').textContent = fmt(expected);
+      document.getElementById('k-cash').textContent = fmt(cashNet);
+      const vEl = document.getElementById('variance-val');
+      vEl.textContent = `${diff > 0 ? '+' : ''}${fmt(diff)}`;
+      vEl.style.color = diff === 0 ? 'var(--green)' : 'var(--amber)';
+    }
+
+    function render() {
+      const tb = document.getElementById('audit-rows');
+      tb.innerHTML = '';
+      const filtered = rows.filter((r) => {
+        if (activeTab === 'due' && r.due <= 0) return false;
+        if (activeTab === 'foreign' && !r.foreign) return false;
+        if (activeTab === 'corp' && !r.corp) return false;
+        if (query) {
+          const q = query.toLowerCase();
+          return r.room.includes(q) || r.guest.toLowerCase().includes(q) || r.inv.toLowerCase().includes(q);
+        }
+        return true;
+      });
+
+      filtered.forEach((r) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="num" style="font-weight:700">${r.room}</td>
+          <td><strong>${r.guest}</strong>${r.foreign ? ' <span style="color:var(--amber);font-size:11px">· Étranger 24h</span>' : ''}</td>
+          <td class="num" style="color:var(--muted)">${r.inv}</td>
+          <td>${r.status}</td>
+          <td class="num" style="font-size:12px;color:var(--muted)">${r.method}</td>
+          <td class="right num">${fmt(r.ttc)}</td>
+          <td class="right num ${r.due > 0 ? 'st-warn' : 'st-ok'}">${r.due > 0 ? fmt(r.due) : 'Soldé'}</td>
+          <td class="right">
+            ${r.due > 0 && !dayClosed ? `<button class="mini-btn" type="button" data-settle="${r.room}">Solder</button>` : '<span style="color:var(--muted);font-size:11px">—</span>'}
+          </td>
+        `;
+        const btn = tr.querySelector('[data-settle]');
+        if (btn) {
+          btn.addEventListener('click', () => {
+            cashNet += r.due;
+            r.due = 0;
+            if (r.inv === 'En attente') r.inv = `FAC-2026-04${17 + Math.floor(Math.random() * 9)}`;
+            document.getElementById('counted-cash').value = String(15000 + cashNet);
+            updateVariance();
+            render();
+          });
+        }
+        tb.appendChild(tr);
+      });
+      updateVariance();
+    }
+
+    function lockDay() {
+      if (dayClosed) return;
+      dayClosed = true;
+      document.getElementById('k-status').textContent = 'Clôturée';
+      document.getElementById('k-status').style.color = 'var(--amber)';
+      document.getElementById('k-status-sub').textContent = 'Journée verrouillée · Immuable';
+      const btn = document.getElementById('confirm-close-btn');
+      btn.textContent = 'Journée 09/12/2026 verrouillée';
+      btn.disabled = true;
+      btn.style.opacity = '0.6';
+      render();
+    }
+
+    document.getElementById('confirm-close-btn').addEventListener('click', lockDay);
+    document.getElementById('close-shift-top').addEventListener('click', lockDay);
+    document.getElementById('counted-cash').addEventListener('input', updateVariance);
+    document.getElementById('tbl-search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
+
+    document.querySelectorAll('.nav-link').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.nav-link').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        activeTab = b.dataset.tab;
+        render();
+      });
+    });
+
+    document.getElementById('theme-toggle').addEventListener('click', (e) => {
+      const root = document.documentElement;
+      const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      root.dataset.theme = next;
+      e.target.textContent = next === 'dark' ? 'Mode Jour' : 'Mode Nuit';
+    });
+
+    render();
+  </script>
+</body>
+</html>

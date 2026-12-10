@@ -1,0 +1,12 @@
+{
+  "name": "helys-workspace",
+  "private": true,
+  "scripts": {
+    "postinstall": "test -f diyafa/node_modules/vite/bin/vite.js || ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install --prefix diyafa --no-audit --no-fund",
+    "dev": "(test -f diyafa/node_modules/vite/bin/vite.js || ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install --prefix diyafa --no-audit --no-fund) && PORT=3000 node diyafa/node_modules/vite/bin/vite.js diyafa --host 0.0.0.0 --port 3000 --strictPort",
+    "build": "node diyafa/node_modules/vite/bin/vite.js build diyafa",
+    "lint": "npm --prefix diyafa run lint",
+    "hub": "npm --prefix diyafa run hub",
+    "test": "for f in diyafa/scripts/test-*.mjs; do node \"$f\" || exit 1; done"
+  }
+}

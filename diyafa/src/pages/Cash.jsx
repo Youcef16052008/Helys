@@ -6,6 +6,9 @@ import { useStore } from '../store.jsx'
 import { cashReport, formatDate, formatTime, guestName, isDayClosed, money, monthBounds, todayISO, yearBounds } from '../utils.js'
 import { canSeeCa } from '../roles.js'
 import { printCashPeriod, printCloseDay, printEtrangerFichesPeriod, printPoliceFichesPeriod, printPoliceRegister } from '../reports.js'
+import { validateCashClose, validateCashReopen } from '../p0Hardening.js'
+import { loadUserFilters, saveUserFilters } from '../p1p2Features.js'
+import { TpeReconciliationCard } from '../Phase2Panels.jsx'
 
 const PAY_KEY = { cash: 'payCash', card: 'payCard', transfer: 'payTransfer', cheque: 'payCheque', other: 'payOther' }
 const EXP_CAT = {
@@ -22,7 +25,10 @@ export default function Cash({ onOpen }) {
   const api = useStore()
   const { state } = api
   const lang = state.lang
-  const [mode, setMode] = useState('day')
+  const userId = state.user?.id || 'anon'
+  const saved = loadUserFilters(userId, 'cash', { mode: 'day', staffFilter: '' })
+  const [mode, setMode] = useState(saved.mode || 'day')
+  const [staffFilter, setStaffFilter] = useState(saved.staffFilter || '')
   const [day, setDay] = useState(state.today || todayISO())
   const [dir, setDir] = useState('out')
   const [amount, setAmount] = useState('')
@@ -32,21 +38,65 @@ export default function Cash({ onOpen }) {
   const [note, setNote] = useState('')
   const [moveDate, setMoveDate] = useState(state.today || todayISO())
   const [counted, setCounted] = useState('')
+  const [varianceReason, setVarianceReason] = useState('')
+  const [closeErr, setCloseErr] = useState('')
+  const [reopenTargetId, setReopenTargetId] = useState('')
+  const [reopenReason, setReopenReason] = useState('')
+  const [reopenErr, setReopenErr] = useState('')
+
+  function updateMode(next) {
+    setMode(next)
+    saveUserFilters(userId, 'cash', { mode: next, staffFilter })
+  }
+
+  function updateStaffFilter(next) {
+    setStaffFilter(next)
+    saveUserFilters(userId, 'cash', { mode, staffFilter: next })
+  }
 
   const { from, to } = mode === 'month' ? monthBounds(day) : mode === 'year' ? yearBounds(day) : { from: day, to: day }
   const rep = useMemo(
     () => cashReport(state, from, to),
-    [state.reservations, state.cashMoves, state.restaurantTickets, state.cashOpenings, state.dayCloses, from, to],
+    [state, from, to],
   )
   const closed = mode === 'day' && isDayClosed(state, day)
   const admin = state.user?.role === 'admin'
+  const realCounted = counted === '' ? rep.theoretical : Number(counted)
+  const hasVariance = Number.isFinite(realCounted) && Math.abs(realCounted - rep.theoretical) > 0.009
 
   function doClose() {
+    setCloseErr('')
+    const check = validateCashClose({ theoretical: rep.theoretical, counted: realCounted, varianceReason })
+    if (!check.ok) {
+      setCloseErr(
+        lang === 'ar'
+          ? 'يرجى إدخال سبب الفارق بين الرصيد النظري والفعلي.'
+          : lang === 'en'
+            ? 'Please enter a reason for the variance between expected and counted cash.'
+            : 'Motif obligatoire en cas d’écart entre le solde théorique et le montant compté.',
+      )
+      return
+    }
     if (!confirm(t(lang, 'closeConfirm', { d: formatDate(day, lang) }))) return
-    const real = counted === '' ? rep.theoretical : Number(counted)
-    api.closeDay(day, { counted: real, opening: rep.opening })
+    api.closeDay(day, { counted: realCounted, opening: rep.opening, varianceReason: check.varianceReason, note: check.varianceReason })
     setCounted('')
+    setVarianceReason('')
     api.toast(t(lang, 'closeDayOk'))
+  }
+
+  function submitReopen(id) {
+    setReopenErr('')
+    const check = validateCashReopen({ reason: reopenReason })
+    if (!check.ok) {
+      setReopenErr(
+        lang === 'ar' ? 'سبب إعادة الفتح مطلوب (3 أحرف على الأقل).' : lang === 'en' ? 'Reopen reason is required (min. 3 chars).' : 'Motif de réouverture obligatoire (min. 3 car.).',
+      )
+      return
+    }
+    api.reopenDay(id, check.reason)
+    setReopenTargetId('')
+    setReopenReason('')
+    api.toast(t(lang, 'reopenDay'))
   }
 
   const lines = useMemo(() => {
@@ -70,12 +120,21 @@ export default function Cash({ onOpen }) {
         m.note,
       ].filter(Boolean).join(' · '),
     }))
-    return [...payLines, ...man].sort((a, b) => String(b.date).localeCompare(a.date) || String(b.id).localeCompare(a.id))
-  }, [rep, lang, state.guests, state.rooms])
+    const all = [...payLines, ...man].sort((a, b) => String(b.date).localeCompare(a.date) || String(b.id).localeCompare(a.id))
+    if (!staffFilter) return all
+    return all.filter((x) => (x.userName || '') === staffFilter)
+  }, [rep, lang, api, staffFilter])
+
+  const staffNames = useMemo(() => {
+    const set = new Set()
+    for (const p of rep.payments || []) if (p.userName) set.add(p.userName)
+    for (const m of rep.moves || []) if (m.userName) set.add(m.userName)
+    return [...set].sort()
+  }, [rep])
 
   function addMove() {
     const v = Number(amount)
-    if (!v) return
+    if (!Number.isFinite(v) || v <= 0) return
     api.addCash({
       date: moveDate || state.today,
       type: dir,
@@ -114,9 +173,9 @@ export default function Cash({ onOpen }) {
         </div>
         <div className="row">
           <div className="tabs">
-            <button className={mode === 'day' ? 'on' : ''} onClick={() => setMode('day')}>{t(lang, 'periodDay')}</button>
-            <button className={mode === 'month' ? 'on' : ''} onClick={() => setMode('month')}>{t(lang, 'periodMonth')}</button>
-            <button className={mode === 'year' ? 'on' : ''} onClick={() => setMode('year')}>{t(lang, 'periodYear')}</button>
+            <button className={mode === 'day' ? 'on' : ''} onClick={() => updateMode('day')}>{t(lang, 'periodDay')}</button>
+            <button className={mode === 'month' ? 'on' : ''} onClick={() => updateMode('month')}>{t(lang, 'periodMonth')}</button>
+            <button className={mode === 'year' ? 'on' : ''} onClick={() => updateMode('year')}>{t(lang, 'periodYear')}</button>
           </div>
           {mode === 'year' ? (
             <input className="input" type="number" min="2020" max="2100" value={day.slice(0, 4)} onChange={(e) => setDay(`${e.target.value}-01-01`)} style={{ width: 100 }} />
@@ -145,14 +204,24 @@ export default function Cash({ onOpen }) {
                 style={{ width: 140 }}
                 placeholder={t(lang, 'cashCounted')}
                 value={counted}
-                onChange={(e) => setCounted(e.target.value)}
+                onChange={(e) => { setCounted(e.target.value); setCloseErr('') }}
               />
+              {hasVariance && (
+                <input
+                  className="input"
+                  style={{ width: 200 }}
+                  placeholder={lang === 'ar' ? 'سبب الفارق (إلزامي)' : lang === 'en' ? 'Variance reason (required)' : 'Motif d’écart (obligatoire)'}
+                  value={varianceReason}
+                  onChange={(e) => { setVarianceReason(e.target.value); setCloseErr('') }}
+                />
+              )}
               <button className="btn gold sm" onClick={doClose}>{t(lang, 'closeDay')}</button>
             </>
           )}
           {closed && <span className="pill due">{t(lang, 'dayClosedBadge')}</span>}
         </div>
       </div>
+      {closeErr && <div className="alert-row" style={{ marginBottom: 10, color: 'var(--bad)' }}>{closeErr}</div>}
       {closed && (
         <p className="tiny muted" style={{ marginBottom: 10 }}>{t(lang, 'closeDayHint')}</p>
       )}
@@ -169,7 +238,20 @@ export default function Cash({ onOpen }) {
 
       <div className="grid-2">
         <div className="card">
-          <div className="card-h">{t(lang, 'cashMoves')}</div>
+          <div className="card-h" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span>{t(lang, 'cashMoves')}</span>
+            {staffNames.length > 0 && (
+              <select
+                className="select"
+                style={{ width: 180 }}
+                value={staffFilter}
+                onChange={(e) => updateStaffFilter(e.target.value)}
+              >
+                <option value="">{lang === 'ar' ? 'كل الموظفين' : lang === 'en' ? 'All employees' : 'Tous les employés'}</option>
+                {staffNames.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            )}
+          </div>
           <div className="table-wrap">
             <table className="data">
               <thead>
@@ -288,6 +370,8 @@ export default function Cash({ onOpen }) {
         </div>
       </div>
 
+      {mode === 'day' && <TpeReconciliationCard key={day} day={day} />}
+
       <div className="card" style={{ marginTop: 12 }}>
         <div className="card-h">{t(lang, 'closes')}</div>
         <div className="table-wrap">
@@ -313,21 +397,39 @@ export default function Cash({ onOpen }) {
                     <b>{formatDate(c.date, lang)}</b>
                     <div className="tiny muted">{formatTime(c.at, lang)}</div>
                   </td>
-                  <td>{c.userName}{c.reopened ? ` · ${t(lang, 'reopenDay')}` : ''}</td>
+                  <td>
+                    {c.userName}{c.reopened ? ` · ${t(lang, 'reopenDay')}` : ''}
+                    {c.varianceReason && <div className="tiny muted">Écart : {c.varianceReason}</div>}
+                    {c.reopenReason && <div className="tiny muted">Réouverture : {c.reopenReason}</div>}
+                  </td>
                   <td className="right num">{money(c.entries, lang)}</td>
                   <td className="right num">{money(c.expenses, lang)}</td>
                   <td className="right num">{money(c.theoretical ?? c.balance, lang)}</td>
                   <td className="right num">{money(c.counted ?? c.balance, lang)}</td>
                   <td>
-                    <div className="row">
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <button className="btn sm ghost" onClick={() => printCloseDay(c, state, t, lang)}>{t(lang, 'print')}</button>
-                      {admin && !c.reopened && (
+                      {admin && !c.reopened && reopenTargetId !== c.id && (
                         <button
                           className="btn sm ghost"
-                          onClick={() => { if (confirm(t(lang, 'reopenConfirm'))) { api.reopenDay(c.id); api.toast(t(lang, 'reopenDay')) } }}
+                          onClick={() => { setReopenTargetId(c.id); setReopenReason(''); setReopenErr('') }}
                         >
                           {t(lang, 'reopenDay')}
                         </button>
+                      )}
+                      {admin && !c.reopened && reopenTargetId === c.id && (
+                        <>
+                          <input
+                            className="input"
+                            style={{ width: 170 }}
+                            placeholder={lang === 'ar' ? 'سبب إعادة الفتح' : lang === 'en' ? 'Reopen reason' : 'Motif réouverture'}
+                            value={reopenReason}
+                            onChange={(e) => { setReopenReason(e.target.value); setReopenErr('') }}
+                          />
+                          <button type="button" className="btn sm gold" onClick={() => submitReopen(c.id)}>OK</button>
+                          <button type="button" className="btn sm ghost" onClick={() => setReopenTargetId('')}>×</button>
+                          {reopenErr && <div className="tiny" style={{ color: 'var(--bad)' }}>{reopenErr}</div>}
+                        </>
                       )}
                     </div>
                   </td>

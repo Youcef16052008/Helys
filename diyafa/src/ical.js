@@ -1,4 +1,6 @@
-import { addDays } from './utils.js'
+import { addDays, downloadText } from './utils.js'
+import { buildRoomIcalFeed, validateIcalUrl } from './phase3Commercial.js'
+import { defaultV2Session } from './v2Client.js'
 
 function grab(block, key) {
   const re = new RegExp(`^${key}[^:\\n]*:(.*)$`, 'mi')
@@ -33,8 +35,9 @@ export function parseIcs(text) {
 }
 
 export async function fetchIcs(url) {
-  const u = String(url || '').trim()
-  if (!/^https?:\/\//i.test(u)) return { ok: false, error: 'url' }
+  const check = validateIcalUrl(url)
+  if (!check.ok) return { ok: false, error: check.reason === 'private_host' ? 'url_blocked' : 'url' }
+  const u = check.url
   if (typeof window !== 'undefined' && window.diyafaDisk?.fetchIcal) {
     try {
       const r = await window.diyafaDisk.fetchIcal(u)
@@ -44,6 +47,13 @@ export async function fetchIcs(url) {
       return { ok: false, error: 'fetch' }
     }
   }
+  if (defaultV2Session.isConnected()) {
+    const proxied = await defaultV2Session.fetchIcalViaHub(u)
+    if (proxied?.ok && proxied.text) return { ok: true, text: proxied.text }
+    if (proxied?.error === 'BLOCKED_HOST' || proxied?.error === 'INVALID_PROTOCOL') {
+      return { ok: false, error: 'url_blocked' }
+    }
+  }
   try {
     const res = await fetch(u)
     if (!res.ok) return { ok: false, error: 'fetch' }
@@ -51,6 +61,13 @@ export async function fetchIcs(url) {
   } catch {
     return { ok: false, error: 'cors' }
   }
+}
+
+export function downloadRoomIcal(room, reservations, settings) {
+  if (!room) return
+  const ics = buildRoomIcalFeed(room, reservations, settings)
+  const slug = String(room.number || room.id || 'room').replace(/[^a-zA-Z0-9_-]/g, '')
+  downloadText(`helys-chambre-${slug}.ics`, ics, 'text/calendar;charset=utf-8')
 }
 
 export function bookLink() {

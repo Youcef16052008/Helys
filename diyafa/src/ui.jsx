@@ -12,6 +12,7 @@ const ST = {
 }
 const CD = {
   ready: 'condReady',
+  inspected: 'condInspected',
   dirty: 'condDirty',
   cleaning: 'condCleaning',
   ooo: 'condOoo',
@@ -25,16 +26,16 @@ export function CondPill({ condition, lang }) {
   return <span className={`pill ${condition}`}>{t(lang, CD[condition] || condition)}</span>
 }
 
-export function Modal({ title, onClose, children, wide, narrow, footer }) {
+export function Modal({ title, onClose, children, wide, narrow, drawer, footer }) {
   useEffect(() => {
     const h = (e) => e.key === 'Escape' && onClose?.()
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
   return (
-    <div className="modal-back" onMouseDown={onClose}>
+    <div className={`modal-back ${drawer ? 'is-drawer' : ''}`.trim()} onMouseDown={onClose}>
       <div
-        className={`modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''}`}
+        className={`modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''} ${drawer ? 'is-drawer' : ''}`.trim()}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header>
@@ -154,6 +155,7 @@ export function ScrollPane({ children, lang, className = '' }) {
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const HELYS_LETTERS = [
   ['H', 'helysH'],
   ['E', 'helysE'],
@@ -217,6 +219,7 @@ export function ThemeToggle({ theme, setTheme, lang, className = '' }) {
   return (
     <button
       type="button"
+      data-testid="theme-toggle"
       className={`theme-toggle ${className}`.trim()}
       title={t(lang, dark ? 'lightMode' : 'darkMode')}
       onClick={() => setTheme(dark ? 'light' : 'dark')}

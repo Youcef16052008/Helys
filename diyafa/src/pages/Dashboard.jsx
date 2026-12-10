@@ -16,6 +16,7 @@ import {
   roomTypeName,
   yearBounds,
 } from '../utils.js'
+import { pendingForeignDeclarations } from '../compliance.js'
 
 export default function Dashboard({ onNew, onOpen }) {
   const { state, setPage, folioOf } = useStore()
@@ -44,10 +45,14 @@ export default function Dashboard({ onNew, onOpen }) {
     .slice(0, 6)
 
   const dueSoon = stats.departures.filter((r) => folioOf(r).due > 0)
+  const urgentForeign = pendingForeignDeclarations(state).filter((x) => x.status === 'overdue' || x.status === 'soon')
+  const openComplaints = (state.complaints || []).filter((c) => c.status !== 'closed')
   const alerts = []
-  if (stats.dirty) alerts.push({ k: 'dirty', text: `${stats.dirty} ${t(lang, 'alertDirty')}` })
-  if (stats.ooo) alerts.push({ k: 'ooo', text: `${stats.ooo} ${t(lang, 'alertOoo')}` })
-  if (dueSoon.length) alerts.push({ k: 'due', text: `${dueSoon.length} ${t(lang, 'alertDue')}` })
+  if (urgentForeign.length) alerts.push({ k: 'foreign', text: `${urgentForeign.length} · ${t(lang, 'foreignDeclTitle')}`, page: 'front' })
+  if (openComplaints.length) alerts.push({ k: 'complaints', text: `${openComplaints.length} · ${t(lang, 'complaintsTitle')}`, page: 'front' })
+  if (stats.dirty) alerts.push({ k: 'dirty', text: `${stats.dirty} ${t(lang, 'alertDirty')}`, page: 'rooms' })
+  if (stats.ooo) alerts.push({ k: 'ooo', text: `${stats.ooo} ${t(lang, 'alertOoo')}`, page: 'maintenance' })
+  if (dueSoon.length) alerts.push({ k: 'due', text: `${dueSoon.length} ${t(lang, 'alertDue')}`, page: 'front' })
 
   const arrivalsN = stats.arrivals.length + stats.arrivalsDone.length
   const departuresN = stats.departures.length + stats.departuresDone.length
@@ -259,7 +264,12 @@ export default function Dashboard({ onNew, onOpen }) {
             <div className="card-b">
               {alerts.length === 0 && <div className="empty">{t(lang, 'noAlerts')}</div>}
               {alerts.map((a) => (
-                <div className="alert-row" key={a.k}>
+                <div
+                  className="alert-row clickable"
+                  key={a.k}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => a.page && setPage(a.page)}
+                >
                   <Icon name="alert" size={16} /> {a.text}
                 </div>
               ))}

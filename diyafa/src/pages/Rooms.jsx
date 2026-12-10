@@ -6,6 +6,7 @@ import { useStore } from '../store.jsx'
 import { can } from '../roles.js'
 import { activeHousekeepingTask } from '../housekeeping.js'
 import { coveringTonight, formatTime, guestName, money, nights, roomTypeName } from '../utils.js'
+import { loadUserFilters, saveUserFilters } from '../p1p2Features.js'
 
 function paxOf(res) {
   return (Number(res?.adults) || 1) + (Number(res?.children) || 0)
@@ -31,10 +32,16 @@ export default function Rooms({ onOpenRes, onNew }) {
   const occ = coveringTonight(state.reservations, today)
   const occMap = Object.fromEntries(occ.map((r) => [r.roomId, r]))
   const hk = state.user?.role === 'housekeeping'
-  const [view, setView] = useState(hk ? 'hk' : 'grid')
-  const [filter, setFilter] = useState(hk ? 'dirty' : 'all')
-  const [floor, setFloor] = useState('')
+  const userId = state.user?.id || 'anon'
+  const saved = loadUserFilters(userId, 'rooms', { view: hk ? 'hk' : 'grid', filter: hk ? 'dirty' : 'all', floor: '' })
+  const [view, setView] = useState(saved.view || (hk ? 'hk' : 'grid'))
+  const [filter, setFilter] = useState(saved.filter || (hk ? 'dirty' : 'all'))
+  const [floor, setFloor] = useState(saved.floor || '')
   const [edit, setEdit] = useState(null)
+
+  function updateView(next) { setView(next); saveUserFilters(userId, 'rooms', { view: next, filter, floor }) }
+  function updateFilter(next) { setFilter(next); saveUserFilters(userId, 'rooms', { view, filter: next, floor }) }
+  function updateFloor(next) { setFloor(next); saveUserFilters(userId, 'rooms', { view, filter, floor: next }) }
 
   const floors = [...new Set(state.rooms.map((r) => r.floor))].sort()
   const guestRooms = state.rooms.filter((r) => r.typeId !== 'staff' && r.typeId !== 'depot')
@@ -44,9 +51,10 @@ export default function Rooms({ onOpenRes, onNew }) {
       .filter((r) => !floor || String(r.floor) === String(floor))
       .filter((r) => {
         const busy = Boolean(occMap[r.id])
-        if (filter === 'free') return !busy && r.condition === 'ready'
+        if (filter === 'free') return !busy && (r.condition === 'ready' || r.condition === 'inspected')
         if (filter === 'busy') return busy
         if (filter === 'dirty') return r.condition === 'dirty' || r.condition === 'cleaning'
+        if (filter === 'inspected') return r.condition === 'inspected'
         if (filter === 'ooo') return r.condition === 'ooo'
         return true
       })
@@ -57,6 +65,7 @@ export default function Rooms({ onOpenRes, onNew }) {
   const dirtyN = guestRooms.filter((r) => r.condition === 'dirty').length
   const cleanN = guestRooms.filter((r) => r.condition === 'cleaning').length
   const readyN = guestRooms.filter((r) => r.condition === 'ready').length
+  const inspectedN = guestRooms.filter((r) => r.condition === 'inspected').length
 
   return (
     <div>
@@ -67,8 +76,8 @@ export default function Rooms({ onOpenRes, onNew }) {
         </div>
         <div className="row">
           <div className="tabs">
-            <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>{t(lang, 'gridView')}</button>
-            <button className={view === 'hk' ? 'on' : ''} onClick={() => setView('hk')}>{t(lang, 'hkBoard')}</button>
+            <button className={view === 'grid' ? 'on' : ''} onClick={() => updateView('grid')}>{t(lang, 'gridView')}</button>
+            <button className={view === 'hk' ? 'on' : ''} onClick={() => updateView('hk')}>{t(lang, 'hkBoard')}</button>
           </div>
           {view === 'grid' && (
             <div className="tabs">
@@ -77,13 +86,14 @@ export default function Rooms({ onOpenRes, onNew }) {
                 ['free', t(lang, 'onlyFree')],
                 ['busy', t(lang, 'onlyBusy')],
                 ['dirty', t(lang, 'onlyDirty')],
+                ['inspected', t(lang, 'condInspected')],
                 ['ooo', t(lang, 'onlyOoo')],
               ].map(([k, l]) => (
-                <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}</button>
+                <button key={k} className={filter === k ? 'on' : ''} onClick={() => updateFilter(k)}>{l}</button>
               ))}
             </div>
           )}
-          <select className="select" style={{ width: 140 }} value={floor} onChange={(e) => setFloor(e.target.value)}>
+          <select className="select" style={{ width: 140 }} value={floor} onChange={(e) => updateFloor(e.target.value)}>
             <option value="">{t(lang, 'allFloors')}</option>
             {floors.map((f) => <option key={f} value={f}>{t(lang, 'floorN', { n: f })}</option>)}
           </select>
@@ -95,10 +105,11 @@ export default function Rooms({ onOpenRes, onNew }) {
         </div>
       </div>
 
-      <div className="kpis" style={{ marginBottom: 12 }}>
+      <div className="kpis four" style={{ marginBottom: 12 }}>
         <div className="kpi"><div className="lbl">{t(lang, 'hkColDirty')}</div><div className="val num">{dirtyN}</div></div>
         <div className="kpi gold"><div className="lbl">{t(lang, 'hkColCleaning')}</div><div className="val num">{cleanN}</div></div>
         <div className="kpi good"><div className="lbl">{t(lang, 'hkColReady')}</div><div className="val num">{readyN}</div></div>
+        <div className="kpi info"><div className="lbl">{t(lang, 'condInspected')}</div><div className="val num">{inspectedN}</div></div>
       </div>
 
       {view === 'hk' ? (
@@ -116,7 +127,7 @@ export default function Rooms({ onOpenRes, onNew }) {
             const res = occMap[room.id]
             const g = res ? api.guestById(res.guestId) : null
             const tp = api.typeById(room.typeId)
-            const cls = res ? 'busy' : room.condition === 'ooo' ? 'ooo' : room.condition === 'ready' ? 'free' : room.condition === 'cleaning' ? 'cleaning' : 'dirty'
+            const cls = res ? 'busy' : room.condition === 'ooo' ? 'ooo' : (room.condition === 'ready' || room.condition === 'inspected') ? 'free' : room.condition === 'cleaning' ? 'cleaning' : 'dirty'
             return (
               <div
                 key={room.id}
@@ -147,7 +158,7 @@ export default function Rooms({ onOpenRes, onNew }) {
                 ) : (
                   <div>
                     <span className={`pill ${room.condition === 'ready' ? 'free' : room.condition}`}>{t(lang, room.condition === 'ready' ? 'occFree' : 'cond' + room.condition[0].toUpperCase() + room.condition.slice(1))}</span>
-                    {canEdit && room.condition === 'ready' && (
+                    {canEdit && (room.condition === 'ready' || room.condition === 'inspected') && (
                       <button
                         className="btn sm gold"
                         style={{ marginTop: 8 }}
@@ -196,7 +207,8 @@ function HkBoard({ rooms, occMap, lang, api, onOpenRes, onEdit }) {
   const cols = [
     { id: 'dirty', title: 'hkColDirty', next: 'cleaning', nextLbl: 'startClean' },
     { id: 'cleaning', title: 'hkColCleaning', next: 'ready', nextLbl: 'markReady' },
-    { id: 'ready', title: 'hkColReady', next: null, nextLbl: '' },
+    { id: 'ready', title: 'hkColReady', next: 'inspected', nextLbl: 'condInspected' },
+    { id: 'inspected', title: 'condInspected', next: null, nextLbl: '' },
   ]
   function setCond(room, condition) {
     api.setRoom({ ...room, condition })
@@ -230,12 +242,12 @@ function HkBoard({ rooms, occMap, lang, api, onOpenRes, onEdit }) {
                       <div className="num">{room.number}</div>
                       <span className="tiny muted">{t(lang, 'floor')} {room.floor}</span>
                     </div>
-                    {col.id !== 'ready' && arrivalRooms.has(room.id) && (
+                    {col.id !== 'ready' && col.id !== 'inspected' && arrivalRooms.has(room.id) && (
                       <span className="hk-priority">{t(lang, 'hkArrivalPriority')}</span>
                     )}
                     {res && <RoomStayLine res={res} lang={lang} />}
                     {res && <div className="tiny" style={{ marginTop: 4 }}>{guestName(g)}</div>}
-                    {task && col.id !== 'ready' && (
+                    {task && col.id !== 'ready' && col.id !== 'inspected' && (
                       <div className="hk-assignment" onClick={(e) => e.stopPropagation()}>
                         <label htmlFor={`hk-assignee-${room.id}`}>{t(lang, 'hkAssignTo')}</label>
                         {canAssign ? (
@@ -272,7 +284,7 @@ function HkBoard({ rooms, occMap, lang, api, onOpenRes, onEdit }) {
                           {t(lang, col.nextLbl)}
                         </button>
                       )}
-                      {col.id === 'ready' && (
+                      {(col.id === 'ready' || col.id === 'inspected') && (
                         <button className="btn sm ghost" onClick={() => setCond(room, 'dirty')}>{t(lang, 'markDirty')}</button>
                       )}
                       {res && (
@@ -359,6 +371,7 @@ function RoomEditor({ room, onClose }) {
         <Field label={t(lang, 'condition')}>
           <select className="select" value={condition} onChange={(e) => setCondition(e.target.value)}>
             <option value="ready">{t(lang, 'condReady')}</option>
+            <option value="inspected">{t(lang, 'condInspected')}</option>
             <option value="dirty">{t(lang, 'condDirty')}</option>
             <option value="cleaning">{t(lang, 'condCleaning')}</option>
             <option value="ooo">{t(lang, 'condOoo')}</option>
@@ -394,9 +407,9 @@ function RoomEditor({ room, onClose }) {
         <textarea className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
       <div className="row" style={{ marginTop: 12 }}>
-        {['ready', 'dirty', 'cleaning', 'ooo'].map((c) => (
+        {['ready', 'inspected', 'dirty', 'cleaning', 'ooo'].map((c) => (
           <button key={c} className={`btn sm ${condition === c ? 'gold' : 'ghost'}`} onClick={() => setCondition(c)}>
-            {t(lang, ({ ready: 'markReady', dirty: 'markDirty', cleaning: 'markCleaning', ooo: 'markOoo' })[c])}
+            {t(lang, ({ ready: 'markReady', inspected: 'condInspected', dirty: 'markDirty', cleaning: 'markCleaning', ooo: 'markOoo' })[c])}
           </button>
         ))}
       </div>

@@ -60,6 +60,7 @@ export default function Planning({ onNew, onOpen }) {
   const [stayTo, setStayTo] = useState(addDays(today, 1))
   const [searchedStay, setSearchedStay] = useState(null)
   const [stayError, setStayError] = useState('')
+  const [stayPanelOpen, setStayPanelOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [searchSelection, setSearchSelection] = useState(null)
   const [draggingId, setDraggingId] = useState('')
@@ -442,25 +443,26 @@ export default function Planning({ onNew, onOpen }) {
     commitResize(reservation, Math.max(minimumStayNights(reservation), currentNights + delta))
   }
 
+  const hasActiveFilters = typeFilter !== 'all' || floorFilter !== 'all' || availabilityFilter !== 'all' || Boolean(searchTerm)
+
   return (
     <div className="planning-wrap">
       <div className="planning-toolbar">
         <div>
           <h1 style={{ fontSize: 22 }}>{t(lang, 'navPlanning')}</h1>
           <p className="muted tiny">{t(lang, 'planPickDay')} · {t(lang, 'dzWeekend')}</p>
-          <p className="muted tiny plan-drag-hint">{t(lang, 'planDragHint')}</p>
         </div>
         <div className="row">
-          <button className="btn ghost" onClick={() => shiftWindow(-1)}><Icon name="chevL" size={16} /></button>
-          <button className="btn ghost" onClick={() => { setStart(todayISO()); setPicked(todayISO()) }}>{t(lang, 'today')}</button>
-          <button className="btn ghost" onClick={() => shiftWindow(1)}><Icon name="chevR" size={16} /></button>
-          <select className="select plan-horizon" value={days} aria-label={t(lang, 'planHorizon')} onChange={(e) => setViewDays(e.target.value)}>
+          <button className="btn ghost sm" onClick={() => shiftWindow(-1)}><Icon name="chevL" size={15} /></button>
+          <button className="btn ghost sm" onClick={() => { setStart(todayISO()); setPicked(todayISO()) }}>{t(lang, 'today')}</button>
+          <button className="btn ghost sm" onClick={() => shiftWindow(1)}><Icon name="chevR" size={15} /></button>
+          <select className="select plan-horizon" style={{ height: 32, fontSize: 12.5 }} value={days} aria-label={t(lang, 'planHorizon')} onChange={(e) => setViewDays(e.target.value)}>
             {[7, 14, 30].map((span) => <option key={span} value={span}>{t(lang, 'planDaySpan', { n: span })}</option>)}
           </select>
           <input
             className="input"
             type="date"
-            style={{ width: 150 }}
+            style={{ width: 142, height: 32, fontSize: 12.5 }}
             value={picked}
             onChange={(e) => {
               const day = e.target.value
@@ -469,18 +471,27 @@ export default function Planning({ onNew, onOpen }) {
               setStart(day)
             }}
           />
-          <button className="btn gold" onClick={() => onNew({ checkIn: pickDay, checkOut: addDays(pickDay, 1) })}>
-            <Icon name="plus" size={16} /> {t(lang, 'planBookDay')}
+          <button
+            type="button"
+            className={`btn sm ${stayPanelOpen || searchedStay ? 'info' : 'ghost'}`}
+            aria-expanded={stayPanelOpen}
+            onClick={() => setStayPanelOpen((v) => !v)}
+          >
+            <Icon name="search" size={14} /> {t(lang, 'planSearchAvail')}
+          </button>
+          <button className="btn gold sm" onClick={() => onNew({ checkIn: pickDay, checkOut: addDays(pickDay, 1) })}>
+            <Icon name="plus" size={15} /> {t(lang, 'planBookDay')}
           </button>
         </div>
       </div>
 
-      <div className="plan-controls">
-        <div className="plan-controls-head">
-          <b>{t(lang, 'planFilters')}</b>
+      {/* Unified Compact Maquette 2 Filter & Availability Bar (keeps Tape Chart above the fold) */}
+      <div className="plan-compact-bar">
+        <div className="plan-compact-top">
           <div className="plan-search-wrap">
             <input
               className="input plan-search-input"
+              style={{ height: 34, fontSize: 13 }}
               value={searchTerm}
               aria-label={t(lang, 'planSearchPlaceholder')}
               placeholder={t(lang, 'planSearchPlaceholder')}
@@ -517,140 +528,147 @@ export default function Planning({ onNew, onOpen }) {
               </div>
             )}
           </div>
-          <button className="btn sm ghost" type="button" onClick={resetFilters}>{t(lang, 'showAll')}</button>
-        </div>
-        <div className="plan-control-fields">
-          <Field label={t(lang, 'roomType')}>
-            <select className="select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-              <option value="all">{t(lang, 'allTypes')}</option>
-              {roomTypes.map((type) => (
-                <option key={type.id} value={type.id}>{roomTypeName(type, lang)}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t(lang, 'floor')}>
-            <select className="select" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}>
-              <option value="all">{t(lang, 'allFloors')}</option>
-              {floors.map((floor) => <option key={floor} value={floor}>{floor}</option>)}
-            </select>
-          </Field>
-          <Field label={t(lang, 'planFilterAvailability')}>
-            <select className="select" value={availabilityFilter} onChange={(e) => setAvailabilityFilter(e.target.value)}>
-              <option value="all">{t(lang, 'all')}</option>
-              <option value="free">{t(lang, 'planFilterFree')}</option>
-              <option value="busy">{t(lang, 'planFilterBusy')}</option>
-              <option value="ooo">{t(lang, 'planFilterOoo')}</option>
-            </select>
-          </Field>
-        </div>
-      </div>
-
-      <div className="plan-avail">
-        <div>
-          <b>{t(lang, 'planAvail')}</b>
-          <span className="tiny muted"> · {formatDate(pickDay, lang, { weekday: true })}</span>
-        </div>
-        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-          <span className="pill free">{t(lang, 'planFreeN', { n: pick?.free ?? 0 })}</span>
-          <span className="pill busy">{t(lang, 'planBusyN', { n: pick?.busy ?? 0 })}</span>
-          {(pick?.ooo || 0) > 0 && <span className="pill ooo">{t(lang, 'planOooN', { n: pick.ooo })}</span>}
-        </div>
-        <div className="plan-today-events" aria-label={t(lang, 'today')}>
-          <span className={`plan-event arrival ${todayEvents.arrivals > 0 ? 'active' : ''}`} title={t(lang, 'planArrivalsToday', { n: todayEvents.arrivals })}>
-            <Icon name="door" size={14} /> {t(lang, 'planArrivalsToday', { n: todayEvents.arrivals })}
-          </span>
-          <span className={`plan-event departure ${todayEvents.departures > 0 ? 'active' : ''}`} title={t(lang, 'planDeparturesToday', { n: todayEvents.departures })}>
-            <Icon name="check" size={14} /> {t(lang, 'planDeparturesToday', { n: todayEvents.departures })}
-          </span>
-        </div>
-        {filteredRooms.length === 0 ? (
-          <p className="tiny muted" style={{ margin: 0 }}>{t(lang, 'planNoRooms')}</p>
-        ) : freeRooms.length > 0 ? (
-          <div className="plan-free-list">
-            <span className="tiny muted">{t(lang, 'planFreeList')} :</span>
-            {freeRooms.map((room) => (
-              <button
-                key={room.id}
-                type="button"
-                className="btn sm ghost"
-                onClick={() => onNew({ roomId: room.id, checkIn: pickDay, checkOut: addDays(pickDay, 1) })}
-              >
-                {room.number}
-              </button>
+          <select className="select plan-compact-sel" aria-label={t(lang, 'roomType')} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+            <option value="all">{t(lang, 'allTypes')}</option>
+            {roomTypes.map((type) => (
+              <option key={type.id} value={type.id}>{roomTypeName(type, lang)}</option>
             ))}
+          </select>
+          <select className="select plan-compact-sel" aria-label={t(lang, 'floor')} value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}>
+            <option value="all">{t(lang, 'allFloors')}</option>
+            {floors.map((floor) => <option key={floor} value={floor}>{t(lang, 'floor')} {floor}</option>)}
+          </select>
+          <select className="select plan-compact-sel" aria-label={t(lang, 'planFilterAvailability')} value={availabilityFilter} onChange={(e) => setAvailabilityFilter(e.target.value)}>
+            <option value="all">{t(lang, 'all')}</option>
+            <option value="free">{t(lang, 'planFilterFree')}</option>
+            <option value="busy">{t(lang, 'planFilterBusy')}</option>
+            <option value="ooo">{t(lang, 'planFilterOoo')}</option>
+          </select>
+          {hasActiveFilters && (
+            <button className="btn sm ghost" type="button" onClick={resetFilters}>{t(lang, 'showAll')}</button>
+          )}
+        </div>
+
+        <div className="plan-compact-avail">
+          <div className="plan-avail-meta">
+            <strong>{formatDate(pickDay, lang, { short: true })}</strong>
+            <span aria-hidden="true">·</span>
+            <span className="good-txt num">{t(lang, 'planFreeN', { n: pick?.free ?? 0 })}</span>
+            <span aria-hidden="true">·</span>
+            <span className="bad-txt num">{t(lang, 'planBusyN', { n: pick?.busy ?? 0 })}</span>
+            {(pick?.ooo || 0) > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="muted num">{t(lang, 'planOooN', { n: pick.ooo })}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="muted num">{t(lang, 'planArrivalsToday', { n: todayEvents.arrivals })}</span>
+            <span aria-hidden="true">·</span>
+            <span className="muted num">{t(lang, 'planDeparturesToday', { n: todayEvents.departures })}</span>
           </div>
-        ) : (
-          <p className="tiny muted" style={{ margin: 0 }}>{t(lang, 'planFull')}</p>
-        )}
+          {filteredRooms.length === 0 ? (
+            <span className="tiny muted">{t(lang, 'planNoRooms')}</span>
+          ) : freeRooms.length > 0 ? (
+            <div className="plan-free-list">
+              <span className="tiny muted">{t(lang, 'planFreeList')}:</span>
+              {freeRooms.map((room) => (
+                <button
+                  key={room.id}
+                  type="button"
+                  className="plan-free-chip num"
+                  title={`${t(lang, 'roomNo', { n: room.number })} · ${pickDay}`}
+                  onClick={() => onNew({ roomId: room.id, checkIn: pickDay, checkOut: addDays(pickDay, 1) })}
+                >
+                  {room.number}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="tiny muted">{t(lang, 'planFull')}</span>
+          )}
+        </div>
       </div>
 
-      <div className="plan-stay-search">
-        <div className="plan-stay-head">
-          <div>
-            <b>{t(lang, 'planSearchStay')}</b>
-            <p className="tiny muted" style={{ margin: '3px 0 0' }}>{t(lang, 'planSearchStayHint')}</p>
-          </div>
-          <div className="plan-stay-fields">
-            <Field label={t(lang, 'checkIn')}>
-              <input
-                className="input"
-                type="date"
-                value={stayFrom}
-                onChange={(e) => {
-                  const value = e.target.value
-                  setStayFrom(value)
-                  setStayError('')
-                  setSearchedStay(null)
-                  if (value && stayTo && stayTo <= value) setStayTo(addDays(value, 1))
-                }}
-              />
-            </Field>
-            <Field label={t(lang, 'checkOut')}>
-              <input
-                className="input"
-                type="date"
-                min={stayFrom ? addDays(stayFrom, 1) : undefined}
-                value={stayTo}
-                onChange={(e) => {
-                  setStayTo(e.target.value)
-                  setStayError('')
-                  setSearchedStay(null)
-                }}
-              />
-            </Field>
-            <button className="btn gold" type="button" onClick={checkStayAvailability}>
-              <Icon name="search" size={16} /> {t(lang, 'planSearchAvail')}
-            </button>
-          </div>
-        </div>
-        {stayError && <p className="tiny" style={{ color: 'var(--bad)', margin: '8px 0 0' }}>{t(lang, stayError)}</p>}
-        {searchedStay && (
-          <div className="plan-stay-results">
-            <div className="plan-stay-result-head">
-              <b>{t(lang, 'planRangeAvailable', { n: stayRooms.length })}</b>
-              <span className="tiny muted">{formatDate(searchedStay.from, lang)} → {formatDate(searchedStay.to, lang)}</span>
+      {(stayPanelOpen || searchedStay) && (
+        <div className="plan-stay-search">
+          <div className="plan-stay-head">
+            <div>
+              <b>{t(lang, 'planSearchStay')}</b>
+              <p className="tiny muted" style={{ margin: '2px 0 0' }}>{t(lang, 'planSearchStayHint')}</p>
             </div>
-            {stayRooms.length > 0 ? (
-              <div className="plan-free-list">
-                <span className="tiny muted">{t(lang, 'planBookRange')} :</span>
-                {stayRooms.map((room) => (
-                  <button
-                    key={room.id}
-                    type="button"
-                    className="btn sm ghost"
-                    title={t(lang, 'planBookRange')}
-                    onClick={() => onNew({ roomId: room.id, checkIn: searchedStay.from, checkOut: searchedStay.to })}
-                  >
-                    <Icon name="plus" size={14} /> {room.number}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="tiny muted" style={{ margin: '6px 0 0' }}>{t(lang, 'planRangeNone')}</p>
-            )}
+            <div className="plan-stay-fields">
+              <Field label={t(lang, 'checkIn')}>
+                <input
+                  className="input"
+                  style={{ height: 34 }}
+                  type="date"
+                  value={stayFrom}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    setStayFrom(value)
+                    setStayError('')
+                    setSearchedStay(null)
+                    if (value && stayTo && stayTo <= value) setStayTo(addDays(value, 1))
+                  }}
+                />
+              </Field>
+              <Field label={t(lang, 'checkOut')}>
+                <input
+                  className="input"
+                  style={{ height: 34 }}
+                  type="date"
+                  min={stayFrom ? addDays(stayFrom, 1) : undefined}
+                  value={stayTo}
+                  onChange={(e) => {
+                    setStayTo(e.target.value)
+                    setStayError('')
+                    setSearchedStay(null)
+                  }}
+                />
+              </Field>
+              <button className="btn gold sm" type="button" onClick={checkStayAvailability}>
+                <Icon name="search" size={14} /> {t(lang, 'planSearchAvail')}
+              </button>
+              <button
+                className="btn ghost sm"
+                type="button"
+                aria-label={t(lang, 'close')}
+                onClick={() => { setStayPanelOpen(false); setSearchedStay(null); setStayError('') }}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+          {stayError && <p className="tiny" style={{ color: 'var(--bad)', margin: '8px 0 0' }}>{t(lang, stayError)}</p>}
+          {searchedStay && (
+            <div className="plan-stay-results">
+              <div className="plan-stay-result-head">
+                <b>{t(lang, 'planRangeAvailable', { n: stayRooms.length })}</b>
+                <span className="tiny muted">{formatDate(searchedStay.from, lang)} → {formatDate(searchedStay.to, lang)}</span>
+              </div>
+              {stayRooms.length > 0 ? (
+                <div className="plan-free-list">
+                  <span className="tiny muted">{t(lang, 'planBookRange')} :</span>
+                  {stayRooms.map((room) => (
+                    <button
+                      key={room.id}
+                      type="button"
+                      className="btn sm ghost"
+                      title={t(lang, 'planBookRange')}
+                      onClick={() => onNew({ roomId: room.id, checkIn: searchedStay.from, checkOut: searchedStay.to })}
+                    >
+                      <Icon name="plus" size={14} /> {room.number}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="tiny muted" style={{ margin: '6px 0 0' }}>{t(lang, 'planRangeNone')}</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {(planningProblems.overlapIds.size > 0 || planningProblems.blockedRoomIds.size > 0) && (
         <div className="plan-conflict-alert" role="alert">

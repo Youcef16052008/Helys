@@ -3,9 +3,19 @@ export function hasSync() {
 }
 
 export function makeSyncCode() {
+  const digits = new Uint32Array(8)
+  if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(digits)
+  } else {
+    for (let i = 0; i < digits.length; i += 1) {
+      digits[i] = Math.floor(Math.random() * 0xffffffff)
+    }
+  }
   let n = ''
-  while (n.length < 8) n += String(Math.floor(Math.random() * 10))
-  if (n[0] === '0') n = `5${n.slice(1)}`
+  for (let i = 0; i < 8; i += 1) {
+    n += String(digits[i] % 10)
+  }
+  if (n[0] === '0') n = `${(digits[0] % 9) + 1}${n.slice(1)}`
   return n
 }
 

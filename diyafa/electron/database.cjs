@@ -1,14 +1,21 @@
 const fs = require('fs')
 const path = require('path')
 
-function createHotelDatabase({ filePath, legacyPath, wasmPath }) {
+function createHotelDatabase({ filePath, legacyPath, wasmPath, sqlLoader }) {
   let opening = null
   let database = null
+  let opQueue = Promise.resolve()
+
+  function enqueue(fn) {
+    const next = opQueue.then(fn, fn)
+    opQueue = next.catch(() => {})
+    return next
+  }
 
   function writeFile(db) {
     const folder = path.dirname(filePath)
     fs.mkdirSync(folder, { recursive: true })
-    const tempPath = `${filePath}.tmp`
+    const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
     fs.writeFileSync(tempPath, Buffer.from(db.export()))
     try {
       fs.renameSync(tempPath, filePath)
@@ -29,7 +36,7 @@ function createHotelDatabase({ filePath, legacyPath, wasmPath }) {
   }
 
   function validHotel(data) {
-    return Boolean(data && typeof data === 'object' && data.settings && Array.isArray(data.rooms))
+    return Boolean(data && typeof data === 'object' && !Array.isArray(data) && data.settings && Array.isArray(data.rooms))
   }
 
   function writeState(db, data, raw) {
@@ -65,18 +72,31 @@ function createHotelDatabase({ filePath, legacyPath, wasmPath }) {
     }
   }
 
+  function tryOpenExisting(SQL, target) {
+    if (!fs.existsSync(target)) return null
+    try {
+      const db = new SQL.Database(fs.readFileSync(target))
+      db.exec('PRAGMA quick_check')
+      return db
+    } catch {
+      try {
+        const corruptCopy = `${target}.corrupt.${Date.now()}`
+        fs.renameSync(target, corruptCopy)
+      } catch { /* ignore */ }
+      return null
+    }
+  }
+
   async function open() {
     if (database) return database
     if (opening) return opening
     opening = (async () => {
-      const initSqlJs = require('sql.js')
+      const initSqlJs = sqlLoader || require('sql.js')
       const SQL = await initSqlJs({ locateFile: () => wasmPath })
-      let db
-      if (fs.existsSync(filePath)) {
-        db = new SQL.Database(fs.readFileSync(filePath))
-      } else if (fs.existsSync(`${filePath}.tmp`)) {
+      let db = tryOpenExisting(SQL, filePath)
+      if (!db && fs.existsSync(`${filePath}.tmp`)) {
         try { fs.renameSync(`${filePath}.tmp`, filePath) } catch { /* temporary file may be unusable */ }
-        if (fs.existsSync(filePath)) db = new SQL.Database(fs.readFileSync(filePath))
+        db = tryOpenExisting(SQL, filePath)
       }
       if (!db) db = new SQL.Database()
       db.run(`
@@ -97,7 +117,7 @@ function createHotelDatabase({ filePath, legacyPath, wasmPath }) {
           ON hotel_records (collection, record_id);
       `)
       let current = readState(db)
-      if (!current && fs.existsSync(legacyPath)) {
+      if (!current && legacyPath && fs.existsSync(legacyPath)) {
         try {
           const legacy = fs.readFileSync(legacyPath, 'utf8')
           const data = JSON.parse(legacy)
@@ -121,19 +141,19 @@ function createHotelDatabase({ filePath, legacyPath, wasmPath }) {
 
   return {
     path: () => filePath,
-    load: async () => {
+    load: () => enqueue(async () => {
       const db = await open()
       return readState(db)
-    },
-    save: async (raw) => {
-      if (typeof raw !== 'string' || raw.length > 40 * 1024 * 1024) return false
+    }),
+    save: (raw) => enqueue(async () => {
+      if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 40 * 1024 * 1024) return false
       let data
       try { data = JSON.parse(raw) } catch { return false }
       if (!validHotel(data)) return false
       const db = await open()
       writeState(db, data, raw)
       return true
-    },
+    }),
   }
 }
 

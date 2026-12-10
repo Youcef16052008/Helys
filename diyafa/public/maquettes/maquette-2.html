@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maquette 2 — HELYS FrontDesk (Style Cloudbeds Ergonomique)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --rail: #111827;
+      --rail-hover: #1F2937;
+      --rail-text: #D1D5DB;
+      --bg: #F3F5F8;
+      --surface: #FFFFFF;
+      --ink: #0F172A;
+      --muted: #64748B;
+      --line: #E2E8F0;
+      --teal: #0F766E;
+      --teal-hover: #115E59;
+      --teal-soft: #CCFBF1;
+      --blue-soft: #DBEAFE;
+      --amber-soft: #FEF3C7;
+      --amber: #B45309;
+      --red: #B91C1C;
+      --font-ui: 'Manrope', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    .layout { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+
+    /* Dark Ergonomic Sidebar */
+    .rail {
+      background: var(--rail);
+      color: var(--rail-text);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .rail-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 10px;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .rail-logo {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--teal);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 14px;
+      color: #FFFFFF;
+    }
+    .rail-group-title { font-size: 11px; color: #9CA3AF; padding: 0 10px 6px; font-weight: 600; }
+    .rail-nav { display: flex; flex-direction: column; gap: 3px; }
+    .rail-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 10px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--rail-text);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      transition: background 140ms, color 140ms;
+    }
+    .rail-item:hover { background: var(--rail-hover); color: #FFFFFF; }
+    .rail-item.active { background: var(--teal); color: #FFFFFF; font-weight: 600; }
+    .rail-num { font-family: var(--font-mono); font-size: 12px; opacity: 0.85; }
+    .rail-footer {
+      margin-top: auto;
+      padding: 12px 10px 0;
+      border-top: 1px solid #1F2937;
+      font-size: 12px;
+      color: #9CA3AF;
+    }
+    .rail-footer strong { display: block; color: #FFFFFF; font-weight: 600; }
+
+    /* Workspace */
+    .workspace { display: flex; flex-direction: column; min-width: 0; }
+    .header {
+      height: 60px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .header-title { font-size: 15px; font-weight: 700; white-space: nowrap; }
+    .header-meta { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+    .btn-teal {
+      height: 36px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 6px;
+      background: var(--teal);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+      transition: background 150ms;
+    }
+    .btn-teal:hover { background: var(--teal-hover); }
+    .btn-outline {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .btn-outline:hover { background: var(--bg); }
+
+    /* Split Content: Main Grid + Live Front-Desk Queue */
+    .body {
+      padding: 20px 24px 28px;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .left-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+    /* Stat Row */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .metric { padding: 14px 18px; border-right: 1px solid var(--line); }
+    .metric:last-child { border-right: none; }
+    .metric-k { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .metric-v { font-size: 21px; font-weight: 700; margin-top: 2px; }
+    .metric-s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* Tape Chart Card */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .panel-bar {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .panel-bar h2 { font-size: 14px; font-weight: 700; }
+    .filter-row { display: inline-flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 6px; }
+    .ftab {
+      border: none;
+      background: transparent;
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .ftab.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+
+    .tape-wrap { overflow-x: auto; }
+    table.tape { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: fixed; }
+    table.tape th {
+      padding: 10px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid #F1F5F9;
+      background: #F8FAFC;
+    }
+    table.tape th:first-child { width: 148px; text-align: left; padding-left: 14px; }
+    table.tape th.today { color: var(--teal); background: #F0FDFA; }
+    table.tape td {
+      height: 48px;
+      border-bottom: 1px solid #F1F5F9;
+      border-right: 1px solid #F1F5F9;
+      position: relative;
+      padding: 0;
+    }
+    table.tape tr:last-child td { border-bottom: none; }
+    .rm-td { padding: 6px 14px !important; }
+    .rm-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }
+    .rm-bot { font-size: 11px; color: var(--muted); }
+
+    .bar {
+      position: absolute;
+      top: 6px;
+      bottom: 6px;
+      left: 3px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 2;
+      transition: transform 140ms;
+    }
+    .bar:hover { transform: translateY(-1px); }
+    .b-in { background: var(--teal-soft); color: #134E4A; border-color: #99F6E4; }
+    .b-conf { background: var(--blue-soft); color: #1E3A8A; border-color: #BFDBFE; }
+    .b-opt { background: var(--amber-soft); color: #78350F; border-color: #FDE68A; }
+    .b-out { background: #E2E8F0; color: #334155; border-color: #CBD5E1; }
+
+    /* Right Front-Desk Action Queue */
+    .queue-panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .queue-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--line);
+      background: #F8FAFC;
+    }
+    .qtab {
+      padding: 12px 10px;
+      border: none;
+      background: transparent;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+    }
+    .qtab.active { color: var(--teal); border-bottom-color: var(--teal); background: var(--surface); }
+    .queue-list { display: flex; flex-direction: column; }
+    .q-item {
+      padding: 14px 16px;
+      border-bottom: 1px solid #F1F5F9;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .q-item:last-child { border-bottom: none; }
+    .q-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .q-guest { font-weight: 700; font-size: 14px; }
+    .q-room { font-size: 12px; font-weight: 600; color: var(--teal); }
+    .q-meta { font-size: 12px; color: var(--muted); }
+    .q-actions { display: flex; gap: 8px; }
+    .q-btn {
+      flex: 1;
+      height: 32px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .q-btn.primary { background: var(--teal); color: #FFFFFF; border-color: var(--teal); }
+    .q-btn.primary:hover { background: var(--teal-hover); }
+    .q-btn:hover { background: var(--bg); }
+    .q-btn.primary:hover { background: var(--teal-hover); }
+
+    /* Unified 3-Tab Slide-Over Drawer (Cloudbeds signature) */
+    .scrim { position: fixed; inset: 0; background: rgba(15,23,42,0.28); opacity: 0; pointer-events: none; transition: opacity 160ms; z-index: 40; }
+    .scrim.open { opacity: 1; pointer-events: auto; }
+    .sheet {
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      width: 470px;
+      max-width: 95vw;
+      background: var(--surface);
+      border-left: 1px solid var(--line);
+      transform: translateX(100%);
+      transition: transform 190ms cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+    }
+    .sheet.open { transform: translateX(0); }
+    .sheet-head {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .sheet-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--line);
+      padding: 0 22px;
+      gap: 20px;
+      background: #F8FAFC;
+    }
+    .stab {
+      padding: 11px 2px;
+      border: none;
+      background: transparent;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+    }
+    .stab.active { color: var(--teal); border-bottom-color: var(--teal); }
+    .sheet-body { padding: 20px 22px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #F1F5F9; font-size: 13px; }
+    .row:last-child { border-bottom: none; }
+    .sheet-foot { padding: 14px 22px; border-top: 1px solid var(--line); display: flex; gap: 10px; background: #F8FAFC; }
+    .sheet-foot button { flex: 1; }
+
+    @media (max-width: 1120px) {
+      .body { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .rail { display: none; }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="rail" aria-label="Menu réception">
+      <div class="rail-brand">
+        <span class="rail-logo">H</span>
+        <span>HELYS Desk</span>
+      </div>
+      <div>
+        <div class="rail-group-title">Opérations</div>
+        <nav class="rail-nav">
+          <button class="rail-item active" type="button" data-nav="desk"><span>Poste réception</span><span class="rail-num" id="cnt-in">3</span></button>
+          <button class="rail-item" type="button" data-nav="arr"><span>Arrivées du jour</span><span class="rail-num" id="cnt-arr">2</span></button>
+          <button class="rail-item" type="button" data-nav="dep"><span>Départs du jour</span><span class="rail-num" id="cnt-dep">1</span></button>
+          <button class="rail-item" type="button" data-nav="hk"><span>Chambres à nettoyer</span><span class="rail-num" id="cnt-hk">2</span></button>
+        </nav>
+      </div>
+      <div>
+        <div class="rail-group-title">Conformité & Caisse</div>
+        <nav class="rail-nav">
+          <button class="rail-item" type="button" data-nav="police"><span>Police étrangers 24h</span><span class="rail-num" id="cnt-pol">1</span></button>
+          <button class="rail-item" type="button" data-nav="cash"><span>Caisse du jour</span><span class="rail-num">DZD</span></button>
+        </nav>
+      </div>
+      <div class="rail-footer">
+        <strong>Nadia K. · Réception</strong>
+        <span>Shift matin · Caisse ouverte</span>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="header">
+        <div>
+          <span class="header-title">Poste de réception unifié</span>
+          <span class="header-meta"> · Mardi 09 décembre 2026</span>
+        </div>
+        <div class="header-actions">
+          <button class="btn-outline" id="btn-declare-all" type="button">Fiche Police 24h</button>
+          <button class="btn-teal" id="btn-quick-walkin" type="button">Walk-in rapide</button>
+        </div>
+      </header>
+
+      <main class="body">
+        <div class="left-col">
+          <section class="metrics" aria-label="Synthèse réception">
+            <div class="metric">
+              <div class="metric-k">Occupation</div>
+              <div class="metric-v num" id="m-occ">67%</div>
+              <div class="metric-s">4 / 6 chambres actives</div>
+            </div>
+            <div class="metric">
+              <div class="metric-k">Arrivées restantes</div>
+              <div class="metric-v num" id="m-arr">2</div>
+              <div class="metric-s">Chambres prêtes : 2</div>
+            </div>
+            <div class="metric">
+              <div class="metric-k">Départs à traiter</div>
+              <div class="metric-v num" id="m-dep">1</div>
+              <div class="metric-s">Folio soldé</div>
+            </div>
+            <div class="metric">
+              <div class="metric-k">Encaissé aujourd'hui</div>
+              <div class="metric-v num" id="m-cash">52 400 DA</div>
+              <div class="metric-s">Espèces 34 400 · TPE 18 000</div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="Planning interactif">
+            <div class="panel-bar">
+              <h2>Planning chambres — Semaine en cours</h2>
+              <div class="filter-row" role="tablist">
+                <button class="ftab active" type="button" data-filter="all">Tout</button>
+                <button class="ftab" type="button" data-filter="checked_in">En séjour</button>
+                <button class="ftab" type="button" data-filter="confirmed">Arrivées</button>
+              </div>
+            </div>
+            <div class="tape-wrap">
+              <table class="tape">
+                <thead>
+                  <tr>
+                    <th>Chambre</th>
+                    <th>Lun 08</th>
+                    <th class="today">Mar 09</th>
+                    <th>Mer 10</th>
+                    <th>Jeu 11</th>
+                    <th>Ven 12</th>
+                    <th>Sam 13</th>
+                  </tr>
+                </thead>
+                <tbody id="tape-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <aside class="queue-panel" aria-label="File d'actions réception">
+          <div class="queue-tabs" role="tablist">
+            <button class="qtab active" type="button" data-qtab="arrivals">Arrivées & Départs</button>
+            <button class="qtab" type="button" data-qtab="housekeeping">Gouvernante</button>
+          </div>
+          <div class="queue-list" id="queue-list"></div>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+  <aside class="sheet" id="sheet" aria-label="Tiroir séjour Cloudbeds">
+    <div class="sheet-head">
+      <div>
+        <div style="font-size:17px;font-weight:700" id="sh-name">—</div>
+        <div style="font-size:12px;color:var(--muted)" id="sh-sub">—</div>
+      </div>
+      <button class="btn-outline" id="sh-close" type="button" style="height:30px;padding:0 10px">&times;</button>
+    </div>
+    <div class="sheet-tabs" role="tablist">
+      <button class="stab active" type="button" data-stab="stay">Séjour</button>
+      <button class="stab" type="button" data-stab="folio">Folio & Paiements</button>
+      <button class="stab" type="button" data-stab="police">Police 24h</button>
+    </div>
+    <div class="sheet-body" id="sh-body"></div>
+    <div class="sheet-foot">
+      <button class="btn-outline" id="sh-pay" type="button">Enregistrer paiement</button>
+      <button class="btn-teal" id="sh-action" type="button">Check-in</button>
+    </div>
+  </aside>
+
+  <script>
+    const rooms = [
+      { id: '101', type: 'Double Standard', hk: 'Prête' },
+      { id: '102', type: 'Twin Standard', hk: 'Prête' },
+      { id: '104', type: 'Double Balcon', hk: 'À nettoyer' },
+      { id: '201', type: 'Supérieure', hk: 'Prête' },
+      { id: '202', type: 'Supérieure', hk: 'À nettoyer' },
+      { id: '301', type: 'Suite Junior', hk: 'Prête' },
+    ];
+
+    const bookings = [
+      { id: 'B-101', room: '101', guest: 'Sofiane Boudiaf', nat: 'Algérienne', idNum: 'CIN 10293847', start: 0, len: 2, rate: 9000, paid: 18000, status: 'checked_in', method: 'card', policeDone: true, isForeign: false, ref: 'TPE-992' },
+      { id: 'B-102', room: '102', guest: 'Elena Rossi', nat: 'Italienne', idNum: 'PASS IT998120', start: 1, len: 3, rate: 10500, paid: 10000, status: 'confirmed', method: 'cash', policeDone: false, isForeign: true, ref: '' },
+      { id: 'B-201', room: '201', guest: 'Amine Khelifi', nat: 'Algérienne', idNum: 'CIN 09911223', start: 1, len: 4, rate: 12000, paid: 0, status: 'confirmed', method: 'cash', policeDone: true, isForeign: false, ref: '' },
+      { id: 'B-301', room: '301', guest: 'Sonatrach · M. Touati', nat: 'Algérienne', idNum: 'CIN 08833441', start: 0, len: 4, rate: 16500, paid: 33000, status: 'checked_in', method: 'transfer', policeDone: true, isForeign: false, ref: 'VIR-BNA-441' },
+    ];
+
+    let filterStatus = 'all';
+    let queueTab = 'arrivals';
+    let sheetTab = 'stay';
+    let activeBookingId = null;
+    let cashToday = 52400;
+
+    function fmt(v) { return `${Math.round(v).toLocaleString('fr-FR')} DA`; }
+    function stamp2026(gross, method) {
+      if (method !== 'cash' || gross < 300) return 0;
+      if (gross <= 30000) return Math.max(5, Math.round(gross * 0.01));
+      if (gross <= 100000) return Math.round(gross * 0.015);
+      return Math.round(gross * 0.02);
+    }
+    function folio(b) {
+      const gross = b.len * b.rate;
+      const stamp = stamp2026(gross, b.method);
+      const due = Math.max(0, gross + stamp - b.paid);
+      return { gross, stamp, total: gross + stamp, due };
+    }
+
+    function renderAll() {
+      // Tape chart
+      const tb = document.getElementById('tape-body');
+      tb.innerHTML = '';
+      rooms.forEach((rm) => {
+        const b = bookings.find((x) => x.room === rm.id && (filterStatus === 'all' || x.status === filterStatus));
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="rm-td"><div class="rm-top"><span class="num">${rm.id}</span><span style="font-size:11px;color:${rm.hk === 'Prête' ? 'var(--teal)' : 'var(--amber)'}">${rm.hk}</span></div><div class="rm-bot">${rm.type}</div></td>`;
+        for (let d = 0; d < 6; d += 1) {
+          const td = document.createElement('td');
+          if (d === 1) td.style.background = '#F7FEFC';
+          if (b && d === b.start) {
+            const fo = folio(b);
+            const cls = b.status === 'checked_in' ? 'b-in' : b.status === 'confirmed' ? 'b-conf' : 'b-out';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `bar ${cls}`;
+            btn.style.width = `calc(${b.len * 100}% - 6px)`;
+            btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.guest}</span><span class="num" style="font-size:11px">${fo.due ? fmt(fo.due) : 'OK'}</span>`;
+            btn.addEventListener('click', () => openSheet(b.id));
+            td.appendChild(btn);
+          }
+          tr.appendChild(td);
+        }
+        tb.appendChild(tr);
+      });
+
+      // Right action queue
+      const ql = document.getElementById('queue-list');
+      ql.innerHTML = '';
+      if (queueTab === 'arrivals') {
+        bookings.forEach((b) => {
+          const fo = folio(b);
+          const div = document.createElement('div');
+          div.className = 'q-item';
+          const isArr = b.status === 'confirmed';
+          const isIn = b.status === 'checked_in';
+          div.innerHTML = `
+            <div class="q-top">
+              <span class="q-guest">${b.guest}</span>
+              <span class="q-room num">Ch. ${b.room}</span>
+            </div>
+            <div class="q-meta">${isArr ? 'Arrivée attendue' : isIn ? 'En séjour' : 'Départ effectué'} · ${b.len} nuits · Solde <span class="num">${fmt(fo.due)}</span>${b.isForeign && !b.policeDone ? ' · Police 24h requise' : ''}</div>
+            <div class="q-actions">
+              <button class="q-btn" type="button" data-open="${b.id}">Folio</button>
+              ${isArr ? `<button class="q-btn primary" type="button" data-ci="${b.id}">Check-in</button>` : ''}
+              ${isIn ? `<button class="q-btn primary" type="button" data-co="${b.id}">Check-out</button>` : ''}
+            </div>
+          `;
+          div.querySelector('[data-open]').addEventListener('click', () => openSheet(b.id));
+          const ci = div.querySelector('[data-ci]');
+          if (ci) ci.addEventListener('click', () => { b.status = 'checked_in'; renderAll(); });
+          const co = div.querySelector('[data-co]');
+          if (co) co.addEventListener('click', () => {
+            b.status = 'checked_out';
+            const r = rooms.find((x) => x.id === b.room);
+            if (r) r.hk = 'À nettoyer';
+            renderAll();
+          });
+          ql.appendChild(div);
+        });
+      } else {
+        rooms.forEach((r) => {
+          const div = document.createElement('div');
+          div.className = 'q-item';
+          div.innerHTML = `
+            <div class="q-top">
+              <span class="q-guest num">Chambre ${r.id}</span>
+              <span style="font-size:12px;font-weight:600;color:${r.hk === 'Prête' ? 'var(--teal)' : 'var(--amber)'}">${r.hk}</span>
+            </div>
+            <div class="q-meta">${r.type}</div>
+            <div class="q-actions">
+              <button class="q-btn ${r.hk !== 'Prête' ? 'primary' : ''}" type="button">${r.hk === 'Prête' ? 'Marquer à nettoyer' : 'Marquer prête'}</button>
+            </div>
+          `;
+          div.querySelector('button').addEventListener('click', () => {
+            r.hk = r.hk === 'Prête' ? 'À nettoyer' : 'Prête';
+            renderAll();
+          });
+          ql.appendChild(div);
+        });
+      }
+
+      // Live KPI & rail counts
+      const inCnt = bookings.filter((b) => b.status === 'checked_in').length;
+      const arrCnt = bookings.filter((b) => b.status === 'confirmed').length;
+      const depCnt = bookings.filter((b) => b.status === 'checked_in' && b.start + b.len <= 2).length;
+      const hkCnt = rooms.filter((r) => r.hk !== 'Prête').length;
+      const polCnt = bookings.filter((b) => b.isForeign && !b.policeDone).length;
+
+      document.getElementById('cnt-in').textContent = String(inCnt);
+      document.getElementById('cnt-arr').textContent = String(arrCnt);
+      document.getElementById('cnt-dep').textContent = String(depCnt);
+      document.getElementById('cnt-hk').textContent = String(hkCnt);
+      document.getElementById('cnt-pol').textContent = String(polCnt);
+      document.getElementById('m-occ').textContent = `${Math.round(((inCnt + arrCnt) / rooms.length) * 100)}%`;
+      document.getElementById('m-arr').textContent = String(arrCnt);
+      document.getElementById('m-dep').textContent = String(depCnt);
+      document.getElementById('m-cash').textContent = fmt(cashToday);
+    }
+
+    function openSheet(id) {
+      activeBookingId = id;
+      const b = bookings.find((x) => x.id === id);
+      if (!b) return;
+      const fo = folio(b);
+      document.getElementById('sh-name').textContent = b.guest;
+      document.getElementById('sh-sub').textContent = `${b.id} · Chambre ${b.room} · ${b.len} nuits`;
+      const body = document.getElementById('sh-body');
+
+      if (sheetTab === 'stay') {
+        body.innerHTML = `
+          <div class="row"><span style="color:var(--muted)">Statut</span><strong>${b.status === 'checked_in' ? 'En séjour' : b.status === 'confirmed' ? 'Confirmée' : 'Départ effectué'}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Chambre</span><strong class="num">${b.room}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Nationalité</span><strong>${b.nat}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Pièce d'identité</span><strong class="num">${b.idNum}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Tarif nuitée</span><strong class="num">${fmt(b.rate)}</strong></div>
+        `;
+      } else if (sheetTab === 'folio') {
+        body.innerHTML = `
+          <div class="row"><span style="color:var(--muted)">Hébergement (${b.len} nuits)</span><strong class="num">${fmt(fo.gross)}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Timbre espèces 2026</span><strong class="num">${fmt(fo.stamp)}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Mode / Référence</span><strong class="num">${b.method.toUpperCase()}${b.ref ? ' · ' + b.ref : ''}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Total encaissé</span><strong class="num">${fmt(b.paid)}</strong></div>
+          <div class="row" style="font-size:15px"><strong>Solde dû</strong><strong class="num" style="color:${fo.due > 0 ? 'var(--amber)' : 'var(--teal)'}">${fmt(fo.due)}</strong></div>
+        `;
+      } else {
+        body.innerHTML = `
+          <div class="row"><span style="color:var(--muted)">Ressortissant étranger</span><strong>${b.isForeign ? 'Oui (Loi 08-11 Art. 29)' : 'Non (Résident Algérie)'}</strong></div>
+          <div class="row"><span style="color:var(--muted)">Statut déclaration 24h</span><strong style="color:${b.policeDone ? 'var(--teal)' : 'var(--amber)'}">${b.policeDone ? 'Déclarée' : 'À déclarer avant 24h'}</strong></div>
+          ${b.isForeign && !b.policeDone ? '<button class="btn-teal" id="mark-police-btn" type="button" style="margin-top:8px">Marquer déclarée à la Sûreté</button>' : ''}
+        `;
+        const mp = document.getElementById('mark-police-btn');
+        if (mp) mp.addEventListener('click', () => { b.policeDone = true; openSheet(b.id); renderAll(); });
+      }
+
+      const act = document.getElementById('sh-action');
+      act.textContent = b.status === 'confirmed' ? 'Valider Check-in' : b.status === 'checked_in' ? 'Valider Check-out' : 'Séjour clôturé';
+      act.disabled = b.status === 'checked_out';
+      document.getElementById('sh-pay').disabled = fo.due <= 0;
+
+      document.getElementById('sheet').classList.add('open');
+      document.getElementById('scrim').classList.add('open');
+    }
+
+    function closeSheet() {
+      document.getElementById('sheet').classList.remove('open');
+      document.getElementById('scrim').classList.remove('open');
+    }
+
+    document.getElementById('sh-close').addEventListener('click', closeSheet);
+    document.getElementById('scrim').addEventListener('click', closeSheet);
+    document.querySelectorAll('.stab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.stab').forEach((x) => x.classList.remove('active'));
+        btn.classList.add('active');
+        sheetTab = btn.dataset.stab;
+        if (activeBookingId) openSheet(activeBookingId);
+      });
+    });
+
+    document.getElementById('sh-action').addEventListener('click', () => {
+      const b = bookings.find((x) => x.id === activeBookingId);
+      if (!b) return;
+      if (b.status === 'confirmed') b.status = 'checked_in';
+      else if (b.status === 'checked_in') {
+        b.status = 'checked_out';
+        const r = rooms.find((x) => x.id === b.room);
+        if (r) r.hk = 'À nettoyer';
+      }
+      openSheet(b.id);
+      renderAll();
+    });
+
+    document.getElementById('sh-pay').addEventListener('click', () => {
+      const b = bookings.find((x) => x.id === activeBookingId);
+      if (!b) return;
+      const fo = folio(b);
+      if (fo.due <= 0) return;
+      b.paid += fo.due;
+      cashToday += fo.due;
+      openSheet(b.id);
+      renderAll();
+    });
+
+    document.querySelectorAll('.ftab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.ftab').forEach((x) => x.classList.remove('active'));
+        btn.classList.add('active');
+        filterStatus = btn.dataset.filter;
+        renderAll();
+      });
+    });
+
+    document.querySelectorAll('.qtab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.qtab').forEach((x) => x.classList.remove('active'));
+        btn.classList.add('active');
+        queueTab = btn.dataset.qtab;
+        renderAll();
+      });
+    });
+
+    document.getElementById('btn-declare-all').addEventListener('click', () => {
+      const pending = bookings.find((b) => b.isForeign && !b.policeDone);
+      if (pending) { sheetTab = 'police'; document.querySelectorAll('.stab').forEach((x) => x.classList.toggle('active', x.dataset.stab === 'police')); openSheet(pending.id); }
+    });
+
+    document.getElementById('btn-quick-walkin').addEventListener('click', () => {
+      const free = rooms.find((r) => !bookings.some((b) => b.room === r.id));
+      if (!free) return;
+      const nb = { id: `B-${free.id}`, room: free.id, guest: 'Walk-in · M. Ziani', nat: 'Algérienne', idNum: 'CIN 11882299', start: 1, len: 2, rate: 10000, paid: 0, status: 'checked_in', method: 'cash', policeDone: true, isForeign: false, ref: '' };
+      bookings.push(nb);
+      free.hk = 'Prête';
+      renderAll();
+      openSheet(nb.id);
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

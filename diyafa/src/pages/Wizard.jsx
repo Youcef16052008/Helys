@@ -233,7 +233,7 @@ export default function Wizard() {
               />
             </Field>
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              {[0, 50, 100, 200].map((n) => (
+              {[0, 50, 100, 200, 500].map((n) => (
                 <button
                   key={n}
                   type="button"

@@ -6,8 +6,18 @@ const DL_KEY = 'diyafa_last_dl'
 const MAX = 10
 const MIN_GAP = 10 * 60 * 1000
 
+const TRANSIENT_KEYS = new Set([
+  'lang', 'theme', 'ui', 'user', 'page', 'toast', 'today', 'lastBackupAt', 'lastDownloadAt',
+  'history', 'diskPath', 'diskOk', 'icalStats', 'space', 'spacePages', 'trainingMode',
+  'restoreSandbox', 'syncConflicts', 'pendingSyncCount', 'lastSyncAt', 'lastSyncDevice',
+  'hubOffline', 'hubDisk',
+])
+
 export function hotelPayload(state) {
-  const { lang, theme, ui, user, page, toast, today, lastBackupAt, lastDownloadAt, history, diskPath, diskOk, icalStats, space, spacePages, ...data } = state
+  const data = {}
+  for (const [k, v] of Object.entries(state || {})) {
+    if (!TRANSIENT_KEYS.has(k)) data[k] = v
+  }
   return data
 }
 

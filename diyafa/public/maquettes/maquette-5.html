@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maquette 5 — HELYS Maison (Hôtellerie Boutique & Éditorial)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --subtle: #F3F1EC;
+      --ink: #1C1917;
+      --muted: #57534E;
+      --line: #E7E3DC;
+      --cedar: #1B4332;
+      --cedar-hover: #143326;
+      --cedar-soft: #ECF4F0;
+      --bronze: #8F6226;
+      --bronze-soft: #FAF3E6;
+      --font-serif: 'Fraunces', Georgia, serif;
+      --font-ui: 'Plus Jakarta Sans', sans-serif;
+      --font-mono: 'IBM Plex Mono', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.55; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--cedar); outline-offset: 2px; }
+    .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Refined 3-zone top bar */
+    .topbar {
+      height: 64px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 0 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+    .wordmark { font-family: var(--font-serif); font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: var(--cedar); white-space: nowrap; }
+    .topnav { display: flex; gap: 28px; }
+    .topnav button {
+      background: none;
+      border: none;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 6px 0;
+      border-bottom: 1.5px solid transparent;
+      white-space: nowrap;
+    }
+    .topnav button.active, .topnav button:hover { color: var(--ink); }
+    .topnav button.active { border-bottom-color: var(--cedar); font-weight: 600; }
+    .btn-cedar {
+      height: 38px;
+      padding: 0 18px;
+      border: none;
+      border-radius: 6px;
+      background: var(--cedar);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+      transition: background 150ms;
+    }
+    .btn-cedar:hover { background: var(--cedar-hover); }
+    .btn-line {
+      height: 38px;
+      padding: 0 16px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .btn-line:hover { background: var(--subtle); }
+
+    .page { max-width: 1360px; margin: 0 auto; padding: 20px 36px 32px; display: flex; flex-direction: column; gap: 20px; }
+
+    /* Editorial header */
+    .hero-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); padding-bottom: 14px; flex-wrap: wrap; }
+    .hero-head h1 { font-family: var(--font-serif); font-size: 28px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+    .hero-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+    /* Quiet 4-column summary */
+    .exec-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+    .exec-card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 15px 18px; }
+    .exec-k { font-size: 12px; color: var(--muted); }
+    .exec-v { font-family: var(--font-serif); font-size: 24px; font-weight: 600; margin-top: 2px; color: var(--ink); }
+    .exec-s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* Asymmetric Split: Left Stay Ledger + Right Editorial Guest Dossier */
+    .split { display: grid; grid-template-columns: 1.25fr 0.95fr; gap: 22px; align-items: start; }
+
+    .ledger { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .ledger-top { padding: 14px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+    .ledger-top h2 { font-family: var(--font-serif); font-size: 18px; font-weight: 500; }
+    .stay-list { display: flex; flex-direction: column; }
+    .stay-row {
+      display: grid;
+      grid-template-columns: 74px 1fr auto;
+      gap: 16px;
+      align-items: center;
+      padding: 14px 22px;
+      border: none;
+      border-bottom: 1px solid #F2EFE9;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      transition: background 140ms;
+    }
+    .stay-row:last-child { border-bottom: none; }
+    .stay-row:hover { background: var(--bg); }
+    .stay-row.active { background: var(--cedar-soft); }
+    .sr-room { font-family: var(--font-serif); font-size: 20px; font-weight: 600; color: var(--cedar); }
+    .sr-name { font-weight: 600; font-size: 14.5px; }
+    .sr-meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .sr-right { text-align: right; }
+    .sr-amt { font-weight: 600; font-size: 13.5px; }
+    .sr-st { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* Right Dossier Panel */
+    .dossier { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+    .dos-head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+    .dos-kicker { font-size: 12px; color: var(--bronze); font-weight: 600; }
+    .dos-name { font-family: var(--font-serif); font-size: 22px; font-weight: 500; margin-top: 2px; }
+    .dos-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .dos-grid { display: flex; flex-direction: column; gap: 4px; }
+    .dos-row { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #F2EFE9; }
+    .dos-row:last-child { border-bottom: none; }
+    .dos-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 10px; border-top: 1px solid var(--line); }
+    .dos-total span:first-child { font-size: 14px; font-weight: 600; }
+    .dos-total span:last-child { font-family: var(--font-serif); font-size: 21px; font-weight: 600; color: var(--cedar); }
+    .dos-actions { display: flex; gap: 10px; }
+    .dos-actions button { flex: 1; }
+    .legal-note { font-size: 12px; color: var(--muted); padding-top: 10px; border-top: 1px solid var(--line); }
+
+    @media (max-width: 1040px) {
+      .split { grid-template-columns: 1fr; }
+      .exec-row { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 720px) {
+      .topbar { padding: 0 18px; }
+      .topnav { display: none; }
+      .page { padding: 20px 18px; }
+      .exec-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="wordmark">HELYS Maison</span>
+    <nav class="topnav" aria-label="Navigation maison">
+      <button class="active" type="button" data-f="all">Séjours du jour</button>
+      <button type="button" data-f="vip">Suites & VIP</button>
+      <button type="button" data-f="foreign">Conformité 24h</button>
+      <button type="button" data-f="due">Soldes ouverts</button>
+    </nav>
+    <button class="btn-cedar" id="btn-print-inv" type="button">Émettre facture</button>
+  </header>
+
+  <main class="page">
+    <section class="hero-head">
+      <div>
+        <h1>Maison El Djazaïr — Registre de réception</h1>
+        <p class="hero-sub">Mardi 9 décembre 2026 · Hôtel Boutique 4 étoiles · RC 16/00-012456B24 · NIF 002416012345678</p>
+      </div>
+      <span class="num" style="font-size:13px;color:var(--muted)">TVA 9% · Taxe séjour 100 DA/pers · Timbre 2026 actif</span>
+    </section>
+
+    <section class="exec-row" aria-label="Synthèse direction">
+      <div class="exec-card">
+        <div class="exec-k">Occupation maison</div>
+        <div class="exec-v num" id="e-occ">80%</div>
+        <div class="exec-s">4 suites & chambres actives sur 5</div>
+      </div>
+      <div class="exec-card">
+        <div class="exec-k">Revenu moyen (ADR)</div>
+        <div class="exec-v num">15 600 DA</div>
+        <div class="exec-s">RevPAR 12 480 DA · Saison hiver</div>
+      </div>
+      <div class="exec-card">
+        <div class="exec-k">Encaissements validés</div>
+        <div class="exec-v num" id="e-paid">124 500 DA</div>
+        <div class="exec-s">Caisse + Virements corporate</div>
+      </div>
+      <div class="exec-card">
+        <div class="exec-k">Déclarations Police 24h</div>
+        <div class="exec-v" id="e-pol" style="color:var(--bronze)">1 à déposer</div>
+        <div class="exec-s">Loi 08-11 Art. 29 · Suivi automatisé</div>
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="ledger">
+        <div class="ledger-top">
+          <h2>Hôtes présents & arrivées attendues</h2>
+          <span style="font-size:12px;color:var(--muted)">Sélectionnez un séjour</span>
+        </div>
+        <div class="stay-list" id="stay-list"></div>
+      </div>
+
+      <aside class="dossier" id="dossier-panel" aria-label="Dossier hôte détaillé"></aside>
+    </section>
+  </main>
+
+  <script>
+    const stays = [
+      { id: 'S1', room: 'Suite 301', guest: 'Dr. Omar Cherif', category: 'Suite Ambassadeur · Vue Baie', dates: '08 déc → 11 déc (3 nuits)', meal: 'Demi-pension', rate: 22000, nights: 3, paid: 66000, method: 'Virement BNA-904', vip: true, foreign: false, police: 'Non requis (Algérie)', status: 'En séjour', inv: 'FAC-2026-0118', notes: 'Accueil thé à la menthe · Facture au nom de la clinique' },
+      { id: 'S2', room: 'Suite 302', guest: 'Claire Moreau', category: 'Suite Junior Terrasse', dates: '09 déc → 13 déc (4 nuits)', meal: 'Petit-déjeuner inclus', rate: 17500, nights: 4, paid: 20000, method: 'Espèces (Timbre 1,5%)', vip: true, foreign: true, police: 'À déclarer (< 24h)', status: 'Arrivée attendue', inv: 'En préparation', notes: 'Passeport FR88421 · Transfert aéroport 15h00' },
+      { id: 'S3', room: 'Ch. 201', guest: 'Yasmine Mansouri', category: 'Supérieure Jardin', dates: '08 déc → 12 déc (4 nuits)', meal: 'Petit-déjeuner inclus', rate: 12500, nights: 4, paid: 25000, method: 'Espèces (Timbre 1,5%)', vip: false, foreign: false, police: 'Non requis (Algérie)', status: 'En séjour', inv: 'FAC-2026-0119', notes: 'Départ tardif demandé à 14h00' },
+      { id: 'S4', room: 'Ch. 203', guest: 'Marco Bellini', category: 'Supérieure Balcon', dates: '09 déc → 12 déc (3 nuits)', meal: 'Pension complète', rate: 14000, nights: 3, paid: 13500, method: 'TPE / Carte', vip: false, foreign: true, police: 'Déclarée · Réf DGSN-41', status: 'En séjour', inv: 'FAC-2026-0120', notes: 'Client fidèle · 3e séjour cette année' },
+    ];
+
+    let filter = 'all';
+    let selectedId = 'S2';
+
+    function fmt(n) { return `${Math.round(n).toLocaleString('fr-FR')} DA`; }
+    function calcTotals(s) {
+      const gross = s.rate * s.nights;
+      const isCash = s.method.toLowerCase().includes('espèces');
+      const stamp = isCash ? (gross <= 30000 ? Math.round(gross * 0.01) : gross <= 100000 ? Math.round(gross * 0.015) : Math.round(gross * 0.02)) : 0;
+      const total = gross + stamp;
+      const due = Math.max(0, total - s.paid);
+      return { gross, stamp, total, due };
+    }
+
+    function render() {
+      const list = document.getElementById('stay-list');
+      list.innerHTML = '';
+      const visible = stays.filter((s) => {
+        if (filter === 'vip') return s.vip;
+        if (filter === 'foreign') return s.foreign;
+        if (filter === 'due') return calcTotals(s).due > 0;
+        return true;
+      });
+
+      if (!visible.some((s) => s.id === selectedId) && visible.length) selectedId = visible[0].id;
+
+      visible.forEach((s) => {
+        const tot = calcTotals(s);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `stay-row${s.id === selectedId ? ' active' : ''}`;
+        btn.innerHTML = `
+          <div class="sr-room">${s.room.replace('Suite ', 'S.').replace('Ch. ', '')}</div>
+          <div>
+            <div class="sr-name">${s.guest}${s.vip ? ' · VIP' : ''}</div>
+            <div class="sr-meta">${s.category} · ${s.dates}</div>
+          </div>
+          <div class="sr-right">
+            <div class="sr-amt num">${tot.due > 0 ? fmt(tot.due) : 'Soldé'}</div>
+            <div class="sr-st">${s.status}</div>
+          </div>
+        `;
+        btn.addEventListener('click', () => { selectedId = s.id; render(); });
+        list.appendChild(btn);
+      });
+
+      const cur = stays.find((s) => s.id === selectedId) || stays[0];
+      const tot = calcTotals(cur);
+      const panel = document.getElementById('dossier-panel');
+      panel.innerHTML = `
+        <div class="dos-head">
+          <div class="dos-kicker">${cur.room} · ${cur.status} · ${cur.inv}</div>
+          <div class="dos-name">${cur.guest}</div>
+          <div class="dos-sub">${cur.category} · ${cur.meal}</div>
+        </div>
+        <div class="dos-grid">
+          <div class="dos-row"><span style="color:var(--muted)">Dates</span><span class="num">${cur.dates}</span></div>
+          <div class="dos-row"><span style="color:var(--muted)">Mode de règlement</span><span>${cur.method}</span></div>
+          <div class="dos-row"><span style="color:var(--muted)">Police étrangers 24h</span><strong style="color:${cur.police.includes('À déclarer') ? 'var(--bronze)' : 'var(--cedar)'}">${cur.police}</strong></div>
+          <div class="dos-row"><span style="color:var(--muted)">Hébergement (${cur.nights} × ${fmt(cur.rate)})</span><span class="num">${fmt(tot.gross)}</span></div>
+          <div class="dos-row"><span style="color:var(--muted)">Droit de timbre 2026</span><span class="num">${fmt(tot.stamp)}</span></div>
+          <div class="dos-row"><span style="color:var(--muted)">Déjà réglé</span><span class="num">${fmt(cur.paid)}</span></div>
+        </div>
+        <div class="dos-total">
+          <span>Solde à régler</span>
+          <span class="num">${fmt(tot.due)}</span>
+        </div>
+        <div class="dos-actions">
+          ${cur.police.includes('À déclarer') ? '<button class="btn-line" id="act-pol" type="button">Valider Police 24h</button>' : ''}
+          ${tot.due > 0 ? '<button class="btn-line" id="act-pay" type="button">Enregistrer règlement</button>' : ''}
+          ${cur.status === 'Arrivée attendue' ? '<button class="btn-cedar" id="act-ci" type="button">Accueillir (Check-in)</button>' : '<button class="btn-cedar" id="act-ci" type="button" disabled style="opacity:0.65">Hôte installé</button>'}
+        </div>
+        <div class="legal-note">Notes de conciergerie : ${cur.notes}</div>
+      `;
+
+      const polBtn = document.getElementById('act-pol');
+      if (polBtn) polBtn.addEventListener('click', () => { cur.police = 'Déclarée · Réf DGSN-42'; render(); });
+      const payBtn = document.getElementById('act-pay');
+      if (payBtn) payBtn.addEventListener('click', () => { cur.paid += tot.due; render(); });
+      const ciBtn = document.getElementById('act-ci');
+      if (ciBtn && cur.status === 'Arrivée attendue') ciBtn.addEventListener('click', () => { cur.status = 'En séjour'; render(); });
+
+      // Update executive metrics
+      document.getElementById('e-paid').textContent = fmt(stays.reduce((s, x) => s + x.paid, 0));
+      const pendingPol = stays.filter((x) => x.police.includes('À déclarer')).length;
+      document.getElementById('e-pol').textContent = pendingPol > 0 ? `${pendingPol} à déposer` : 'Conforme';
+      document.getElementById('e-pol').style.color = pendingPol > 0 ? 'var(--bronze)' : 'var(--cedar)';
+    }
+
+    document.querySelectorAll('.topnav button').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.topnav button').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        filter = b.dataset.f;
+        render();
+      });
+    });
+
+    document.getElementById('btn-print-inv').addEventListener('click', () => {
+      const cur = stays.find((s) => s.id === selectedId);
+      if (cur && cur.inv === 'En préparation') {
+        cur.inv = 'FAC-2026-0121';
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

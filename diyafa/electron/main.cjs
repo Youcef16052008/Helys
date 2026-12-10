@@ -6,6 +6,14 @@ const https = require('https')
 const os = require('os')
 const path = require('path')
 const { createHotelDatabase } = require('./database.cjs')
+const {
+  isSafeExternalUrl,
+  validateRemoteFetchUrl,
+  isValidEmail,
+  sanitizeHeaderValue,
+  buildSafeEml,
+  safeTempEmlPath,
+} = require('./security.cjs')
 
 /** Keep hotel data from Diyafa / ILVANCE / HELYS installs. */
 function keepUserData() {
@@ -77,6 +85,9 @@ const hotelDatabase = createHotelDatabase({
 })
 
 const SYNC_PORT = 17432
+const MAX_SYNC_BYTES = 40 * 1024 * 1024
+const MAX_ICAL_BYTES = 5 * 1024 * 1024
+const MAX_SYNC_FAIL_ENTRIES = 1000
 let syncServer = null
 let syncCode = ''
 const syncFails = new Map()
@@ -114,10 +125,24 @@ function blocked(ip) {
 }
 
 function failAuth(ip) {
+  const now = Date.now()
+  if (syncFails.size >= MAX_SYNC_FAIL_ENTRIES && !syncFails.has(ip)) {
+    for (const [k, v] of syncFails) {
+      if (v.until && now >= v.until) syncFails.delete(k)
+    }
+    if (syncFails.size >= MAX_SYNC_FAIL_ENTRIES) {
+      const oldest = syncFails.keys().next().value
+      if (oldest !== undefined) syncFails.delete(oldest)
+    }
+  }
   const row = syncFails.get(ip) || { n: 0, until: 0 }
   row.n += 1
-  if (row.n >= 8) row.until = Date.now() + 60 * 1000
+  if (row.n >= 8) row.until = now + 60 * 1000
   syncFails.set(ip, row)
+}
+
+function clearAuthFails(ip) {
+  syncFails.delete(ip)
 }
 
 function stopHub() {
@@ -132,7 +157,8 @@ function startHub(code) {
   const c = String(code || '').replace(/\D/g, '')
   if (c.length < 6) return { ok: false }
   syncCode = c
-  syncServer = http.createServer((req, res) => {
+  let hubRev = 1
+  const server = http.createServer((req, res) => {
     const ip = String(req.socket.remoteAddress || '')
     res.setHeader('X-HELYS', '1')
     if (blocked(ip)) {
@@ -145,6 +171,37 @@ function startHub(code) {
       res.end()
       return
     }
+    const reqUrl = String(req.url || '/')
+    const cleanPath = reqUrl.split('?')[0]
+    if (req.method === 'GET' && cleanPath === '/mobile') {
+      res.writeHead(302, { Location: '/?mobile=ops' })
+      res.end()
+      return
+    }
+    if (req.method === 'GET' && cleanPath !== '/hotel') {
+      const distDir = path.resolve(__dirname, '../dist')
+      const rel = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '')
+      const target = path.resolve(distDir, rel)
+      if (target === distDir || target.startsWith(distDir + path.sep)) {
+        try {
+          if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+            const ext = path.extname(target).toLowerCase()
+            const mime = {
+              '.html': 'text/html; charset=utf-8',
+              '.js': 'application/javascript; charset=utf-8',
+              '.css': 'text/css; charset=utf-8',
+              '.svg': 'image/svg+xml',
+              '.png': 'image/png',
+              '.woff2': 'font/woff2',
+              '.json': 'application/json; charset=utf-8',
+            }[ext] || 'application/octet-stream'
+            res.writeHead(200, { 'Content-Type': mime })
+            fs.createReadStream(target).pipe(res)
+            return
+          }
+        } catch { /* fall through */ }
+      }
+    }
     const sent = String(req.headers['x-helys-code'] || req.headers['x-ilvance-code'] || '')
     if (!codeOk(sent, syncCode)) {
       failAuth(ip)
@@ -152,14 +209,18 @@ function startHub(code) {
       res.end()
       return
     }
-    if (req.method === 'GET' && req.url === '/hotel') {
+    clearAuthFails(ip)
+    if (req.method === 'GET' && cleanPath === '/hotel') {
       hotelDatabase.load().then((json) => {
         if (!json) {
           res.writeHead(404)
           res.end()
           return
         }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Helys-Rev': String(hubRev),
+        })
         res.end(json)
       }).catch(() => {
         res.writeHead(500)
@@ -167,25 +228,53 @@ function startHub(code) {
       })
       return
     }
-    if (req.method === 'PUT' && req.url === '/hotel') {
-      let b = ''
+    if ((req.method === 'PUT' || req.method === 'POST') && cleanPath === '/hotel') {
+      const clientRevRaw = req.headers['x-helys-rev']
+      const clientRev = clientRevRaw != null ? Number(clientRevRaw) : 0
+      const chunks = []
+      let totalBytes = 0
+      let aborted = false
+      req.on('error', () => { aborted = true })
       req.on('data', (ch) => {
-        b += ch
-        if (b.length > 40 * 1024 * 1024) req.destroy()
+        if (aborted) return
+        const buf = Buffer.isBuffer(ch) ? ch : Buffer.from(ch)
+        totalBytes += buf.length
+        if (totalBytes > MAX_SYNC_BYTES) {
+          aborted = true
+          res.writeHead(413)
+          res.end()
+          req.destroy()
+          return
+        }
+        chunks.push(buf)
       })
       req.on('end', async () => {
+        if (aborted) return
         try {
-          const saved = await hotelDatabase.save(b)
+          if (Number.isInteger(clientRev) && clientRev > 0 && clientRev !== hubRev) {
+            const latest = await hotelDatabase.load()
+            res.writeHead(409, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Helys-Rev': String(hubRev),
+            })
+            res.end(latest || '{}')
+            return
+          }
+          const body = Buffer.concat(chunks).toString('utf8')
+          const saved = await hotelDatabase.save(body)
           if (!saved) {
             res.writeHead(400)
             res.end()
             return
           }
-          res.writeHead(200)
+          hubRev += 1
+          res.writeHead(200, { 'X-Helys-Rev': String(hubRev) })
           res.end('ok')
         } catch {
-          res.writeHead(500)
-          res.end()
+          if (!res.headersSent) {
+            res.writeHead(500)
+            res.end()
+          }
         }
       })
       return
@@ -193,7 +282,14 @@ function startHub(code) {
     res.writeHead(404)
     res.end()
   })
-  syncServer.listen(SYNC_PORT, '0.0.0.0')
+  server.on('error', () => {
+    if (syncServer === server) {
+      syncServer = null
+      syncCode = ''
+    }
+  })
+  syncServer = server
+  server.listen(SYNC_PORT, '0.0.0.0')
   return { ok: true, port: SYNC_PORT, ips: lanIps() }
 }
 
@@ -218,12 +314,23 @@ function nodeHttp(method, host, code, body, requestPath = '/hotel') {
         'Content-Length': Buffer.byteLength(body || ''),
       },
     }, (res) => {
-      let d = ''
-      res.setEncoding('utf8')
-      res.on('data', (c) => { d += c })
+      const chunks = []
+      let totalBytes = 0
+      res.on('data', (c) => {
+        const buf = Buffer.isBuffer(c) ? c : Buffer.from(c)
+        totalBytes += buf.length
+        if (totalBytes > MAX_SYNC_BYTES) {
+          req.destroy()
+          resolve({ ok: false })
+          return
+        }
+        chunks.push(buf)
+      })
       res.on('end', () => {
-        if (res.statusCode === 200) resolve({ ok: true, text: d })
-        else resolve({ ok: false, status: res.statusCode })
+        const rev = Number(res.headers['x-helys-rev']) || 0
+        const text = Buffer.concat(chunks).toString('utf8')
+        if (res.statusCode === 200) resolve({ ok: true, text, rev })
+        else resolve({ ok: false, status: res.statusCode, text, rev })
       })
     })
     req.on('error', () => resolve({ ok: false }))
@@ -233,35 +340,75 @@ function nodeHttp(method, host, code, body, requestPath = '/hotel') {
   })
 }
 
-function fetchText(url, hops = 0) {
+async function fetchText(url, hops = 0) {
+  if (hops > 5) throw new Error('redirect')
+  const { parsed, addresses } = await validateRemoteFetchUrl(url)
+  const resolved = addresses[0]
+  const lib = parsed.protocol === 'https:' ? https : http
   return new Promise((resolve, reject) => {
-    if (hops > 5) {
-      reject(new Error('redirect'))
-      return
+    let settled = false
+    const done = (err, val) => {
+      if (settled) return
+      settled = true
+      if (err) reject(err)
+      else resolve(val)
     }
-    const lib = String(url).startsWith('https') ? https : http
-    const req = lib.get(url, { timeout: 20000, headers: { 'User-Agent': 'HELYS/1.0' } }, (res) => {
+    const req = lib.get(parsed.href, {
+      timeout: 20000,
+      headers: { 'User-Agent': 'HELYS/1.0' },
+      lookup: (_hostname, opts, cb) => {
+        if (typeof opts === 'function') {
+          opts(null, resolved.address, resolved.family)
+        } else if (opts && opts.all) {
+          cb(null, addresses)
+        } else {
+          cb(null, resolved.address, resolved.family)
+        }
+      },
+    }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        const next = res.headers.location.startsWith('http') ? res.headers.location : new URL(res.headers.location, url).href
-        fetchText(next, hops + 1).then(resolve, reject)
+        res.resume()
+        let next
+        try {
+          next = new URL(res.headers.location, parsed.href).href
+        } catch {
+          done(new Error('invalid_redirect'))
+          return
+        }
+        fetchText(next, hops + 1).then((v) => done(null, v), (e) => done(e))
         return
       }
       if (res.statusCode && res.statusCode >= 400) {
-        reject(new Error(String(res.statusCode)))
+        res.resume()
+        done(new Error(String(res.statusCode)))
         return
       }
-      let d = ''
-      res.setEncoding('utf8')
-      res.on('data', (c) => { d += c })
-      res.on('end', () => resolve(d))
+      const chunks = []
+      let totalBytes = 0
+      res.on('data', (c) => {
+        const buf = Buffer.isBuffer(c) ? c : Buffer.from(c)
+        totalBytes += buf.length
+        if (totalBytes > MAX_ICAL_BYTES) {
+          req.destroy()
+          done(new Error('too_large'))
+          return
+        }
+        chunks.push(buf)
+      })
+      res.on('end', () => done(null, Buffer.concat(chunks).toString('utf8')))
+      res.on('error', (e) => done(e))
     })
-    req.on('error', reject)
+    req.on('timeout', () => {
+      req.destroy()
+      done(new Error('timeout'))
+    })
+    req.on('error', (e) => done(e))
   })
 }
 
 function registerDisk() {
   ipcMain.handle('ical:fetch', async (_e, url) => {
-    if (!/^https?:\/\//i.test(String(url || ''))) return { ok: false }
+    if (!/^https?:\/\//i.test(String(url || '').trim())) return { ok: false }
     try {
       const text = await fetchText(String(url).trim())
       return { ok: true, text }
@@ -285,7 +432,7 @@ function registerDisk() {
     }
   })
   ipcMain.handle('disk:backupDay', async (_e, json, day) => {
-    if (typeof json !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) return false
+    if (typeof json !== 'string' || Buffer.byteLength(json, 'utf8') > MAX_SYNC_BYTES || !/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) return false
     try {
       const dir = path.join(app.getPath('userData'), 'backups')
       fs.mkdirSync(dir, { recursive: true })
@@ -301,28 +448,31 @@ function registerDisk() {
   ipcMain.handle('sync:status', () => ({ on: Boolean(syncServer), port: SYNC_PORT, ips: lanIps() }))
   ipcMain.handle('sync:pull', (_e, host, code) => nodeHttp('GET', host, code, ''))
   ipcMain.handle('sync:push', (_e, host, code, json) => {
-    if (typeof json !== 'string' || json.length > 40 * 1024 * 1024) return { ok: false }
+    if (typeof json !== 'string' || Buffer.byteLength(json, 'utf8') > MAX_SYNC_BYTES) return { ok: false }
     return nodeHttp('PUT', host, code, json)
   })
   ipcMain.handle('mail:open', async (_e, msg) => {
-    const to = String(msg?.to || '').trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { ok: false, err: 'bad' }
+    const to = sanitizeHeaderValue(msg?.to)
+    if (!isValidEmail(to)) return { ok: false, err: 'bad' }
     const html = String(msg?.html || '')
-    if (html.length > 2 * 1024 * 1024) return { ok: false }
-    const subject = String(msg?.subject || 'HELYS')
-    const from = String(msg?.from || '').trim()
-    const sub = `=?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`
-    const eml = `MIME-Version: 1.0\r\n${from ? `From: ${from}\r\n` : ''}To: ${to}\r\nSubject: ${sub}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n${html}`
-    const safe = String(msg?.filename || 'helys').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'helys'
-    const file = path.join(app.getPath('temp'), `${safe}.eml`)
+    if (Buffer.byteLength(html, 'utf8') > 2 * 1024 * 1024) return { ok: false }
+    const subject = sanitizeHeaderValue(msg?.subject || 'HELYS')
+    const from = sanitizeHeaderValue(msg?.from)
+    const eml = buildSafeEml({ to, from, subject, html })
+    if (!eml) return { ok: false, err: 'bad' }
     try {
+      const file = safeTempEmlPath(app.getPath('temp'), msg?.filename)
       fs.writeFileSync(file, eml, 'utf8')
       const err = await shell.openPath(file)
       if (!err) return { ok: true, via: 'eml' }
     } catch { /* mailto */ }
     try {
-      await shell.openExternal(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}`)
-      return { ok: true, via: 'mailto' }
+      const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}`
+      if (isSafeExternalUrl(mailto)) {
+        await shell.openExternal(mailto)
+        return { ok: true, via: 'mailto' }
+      }
+      return { ok: false }
     } catch {
       return { ok: false }
     }
@@ -351,7 +501,9 @@ function createWindow() {
   })
   win.once('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    if (isSafeExternalUrl(url)) {
+      shell.openExternal(url)
+    }
     return { action: 'deny' }
   })
   if (app.isPackaged) {

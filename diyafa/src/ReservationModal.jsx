@@ -10,6 +10,7 @@ import {
   amountForNights,
   billedParty,
   formatDate,
+  formatTime,
   guestName,
   occupantComplete,
   stayOccupants,
@@ -26,10 +27,31 @@ import {
   roomTypeName,
   suggestedRate,
   todayISO,
+  uid,
   quoteStay,
 } from './utils.js'
-import { invoiceDoc, printInvoice, printProforma, printReceipt, receiptDoc } from './reports.js'
+import { invoiceDoc, printInvoice, printProforma, printReceipt, printSplitInvoice, receiptDoc } from './reports.js'
 import { openMail } from './mail.js'
+import { foreignDeclarationStatus, formatSequentialInvoiceNo } from './compliance.js'
+import {
+  buildCheckInChecklist,
+  buildCheckOutChecklist,
+  canEditNoteScope,
+  filterVisibleNotes,
+  NOTE_SCOPES,
+} from './p1p2Features.js'
+import {
+  STAY_PURPOSES,
+  VAT_RATE_CHOICES,
+  normalizeBillingSplit,
+  normalizeStayPurpose,
+  splitBillingSummary,
+  stayPurposeLabel,
+} from './phase1Compliance.js'
+
+function tr(lang, fr, en, ar) {
+  return lang === 'ar' ? ar : lang === 'en' ? en : fr
+}
 
 const MEALS = ['ro', 'bb', 'hb', 'fb']
 const SOURCES = ['walkin', 'phone', 'booking', 'web', 'agency', 'other']
@@ -59,7 +81,7 @@ export function CheckInPay({ res, time, lang, onConfirm, onCancel }) {
     else if (kind === 'full' && fullAmt > 0) pay = { amount: fullAmt, nights: fo.nightsDue || fo.n, method, cover: 'stay' }
     else if (kind === 'amount') {
       const v = Number(amount)
-      if (!v) {
+      if (!Number.isFinite(v) || v <= 0) {
         onConfirm(null)
         return
       }
@@ -119,9 +141,10 @@ export function CheckInPay({ res, time, lang, onConfirm, onCancel }) {
 
 export function ReservationModal({ initial, onClose }) {
   const api = useStore()
-  const { state, mealRates } = api
+  const { state } = api
   const lang = state.lang
   const today = state.today
+  const [openedAtMs] = useState(() => Date.now())
   const editing = Boolean(initial?.id && state.reservations.some((r) => r.id === initial.id))
 
   const canStay = can(state.user?.role, 'editStay')
@@ -157,6 +180,13 @@ export function ReservationModal({ initial, onClose }) {
   const [noVat, setNoVat] = useState(Boolean(initial?.noVat))
   const [noStayTax, setNoStayTax] = useState(Boolean(initial?.noStayTax))
   const [groupId, setGroupId] = useState(initial?.groupId || '')
+  const [companyId, setCompanyId] = useState(initial?.companyId || '')
+  const [delayedEntry, setDelayedEntry] = useState(Boolean(initial?.delayedEntry))
+  const [delayedReason, setDelayedReason] = useState(initial?.delayedReason || '')
+  const [delayedActualAt, setDelayedActualAt] = useState(initial?.delayedActualAt || '')
+  const [fDeclOpen, setFDeclOpen] = useState(false)
+  const [fDeclChannel, setFDeclChannel] = useState('police')
+  const [fDeclRef, setFDeclRef] = useState('')
   const [earlyCheckIn, setEarlyCheckIn] = useState(Boolean(initial?.earlyCheckIn))
   const [lateCheckOut, setLateCheckOut] = useState(Boolean(initial?.lateCheckOut))
   const [policeOpen, setPoliceOpen] = useState(false)
@@ -169,6 +199,9 @@ export function ReservationModal({ initial, onClose }) {
   const [chargeId, setChargeId] = useState(state.services[0]?.id || '')
   const [chargeQty, setChargeQty] = useState(1)
   const [printMode, setPrintMode] = useState(null)
+  const [stayPurpose, setStayPurpose] = useState(initial?.stayPurpose ? normalizeStayPurpose(initial.stayPurpose) : 'tourism')
+  const [scopedNoteScope, setScopedNoteScope] = useState('ops')
+  const [scopedNoteText, setScopedNoteText] = useState('')
 
   const guest = api.guestById(guestId)
   const liveRes = editing ? api.resById(initial.id) : null
@@ -184,7 +217,7 @@ export function ReservationModal({ initial, onClose }) {
       if (typeId && r.typeId !== typeId && r.typeId !== 'staff') return false
       return isRoomFree(state.reservations, r.id, checkIn, checkOut, initial?.id)
     })
-  }, [state.rooms, state.reservations, typeId, checkIn, checkOut, initial?.id, roomId])
+  }, [state.rooms, state.reservations, typeId, checkIn, checkOut, initial?.id, roomId, editing])
 
   const hits = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -265,6 +298,12 @@ export function ReservationModal({ initial, onClose }) {
       noVat,
       noStayTax,
       groupId,
+      companyId,
+      stayPurpose: normalizeStayPurpose(stayPurpose),
+      billingSplit: liveRes?.billingSplit || initial?.billingSplit,
+      delayedEntry,
+      delayedReason: delayedEntry ? delayedReason : '',
+      delayedActualAt: delayedEntry ? delayedActualAt : '',
       earlyCheckIn,
       lateCheckOut,
       occupants: liveRes?.occupants || initial?.occupants || [],
@@ -364,7 +403,7 @@ export function ReservationModal({ initial, onClose }) {
 
   return (
     <Modal
-      wide
+      drawer
       title={editing ? t(lang, 'reservation') + (liveRes ? ` · ${liveRes.id}` : '') : t(lang, 'newReservation')}
       onClose={onClose}
       footer={
@@ -441,10 +480,55 @@ export function ReservationModal({ initial, onClose }) {
         </>
       }
     >
+      {editing && liveRes && (
+        <div className="res-hero no-print">
+          <div className="res-hero-av">
+            {(guestName(guest) || '?').split(' ').filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase()}
+          </div>
+          <div className="res-hero-info">
+            <div className="res-hero-top">
+              <strong>{guestName(guest) || t(lang, 'guest')}</strong>
+              <StatusPill status={liveRes.status} lang={lang} />
+            </div>
+            <div className="res-hero-meta">
+              {api.roomById(roomId)?.number ? (
+                <>
+                  <span className="num">{t(lang, 'roomNo', { n: api.roomById(roomId).number })}</span>
+                  <span aria-hidden="true">·</span>
+                </>
+              ) : null}
+              <span>{formatDate(checkIn, lang, { short: true })} → {formatDate(checkOut, lang, { short: true })}</span>
+              <span aria-hidden="true">·</span>
+              <span className="num">{fo.n} {t(lang, 'nightsShort')}</span>
+              {guest?.phone ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="num">{guest.phone}</span>
+                </>
+              ) : null}
+            </div>
+          </div>
+          <div className="res-hero-bal">
+            <span className="res-hero-bal-lbl">{fo.due > 0 ? t(lang, 'restDue') : t(lang, 'paid')}</span>
+            <strong className={`num ${fo.due > 0 ? 'bad' : 'good'}`}>
+              {fo.due > 0 ? money(fo.due, lang) : money(fo.paid, lang)}
+            </strong>
+            {canStay && tab !== 'bill' && fo.due > 0 && (
+              <button type="button" className="btn sm good" onClick={() => setTab('bill')}>
+                {t(lang, 'folio')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {editing && canStay && (
         <div className="tabs no-print" style={{ marginBottom: 14 }}>
           <button className={tab === 'stay' ? 'on' : ''} onClick={() => setTab('stay')}>{t(lang, 'stayInfo')}</button>
           <button className={tab === 'bill' ? 'on' : ''} onClick={() => setTab('bill')}>{t(lang, 'folio')}</button>
+          <button className={tab === 'timeline' ? 'on' : ''} onClick={() => setTab('timeline')}>
+            {t(lang, 'stayTimelineTab')} ({(liveRes?.timeline || []).length})
+          </button>
         </div>
       )}
 
@@ -816,12 +900,32 @@ export function ReservationModal({ initial, onClose }) {
             <div className="tiny" style={{ color: 'var(--bad)' }}>{t(lang, 'noRoomAvail')}</div>
           )}
 
-          <div className="fields three">
+          <div className="fields four">
             <Field label={t(lang, 'navGroups')}>
               <select className="select" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
                 <option value="">—</option>
                 {(state.groups || []).map((g) => (
                   <option key={g.id} value={g.id}>{g.name}{g.company ? ` · ${g.company}` : ''}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t(lang, 'companyAccount')}>
+              <select
+                className="select"
+                value={companyId}
+                onChange={(e) => {
+                  const id = e.target.value
+                  setCompanyId(id)
+                  const cmp = (state.companies || []).find((c) => c.id === id)
+                  if (cmp && cmp.discountPct > 0 && !Number(discPct) && !Number(discAmt)) {
+                    setDiscPct(cmp.discountPct)
+                    setDiscReason(cmp.name)
+                  }
+                }}
+              >
+                <option value="">—</option>
+                {(state.companies || []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}{c.discountPct ? ` (−${c.discountPct}%)` : ''}</option>
                 ))}
               </select>
             </Field>
@@ -835,10 +939,64 @@ export function ReservationModal({ initial, onClose }) {
                 {STATUSES.map((s) => <option key={s} value={s}>{t(lang, ST_LABEL[s])}</option>)}
               </select>
             </Field>
-            <Field label={t(lang, 'nights')}>
-              <input className="input" readOnly value={nights(checkIn, checkOut)} />
+          </div>
+          <div className="fields two" style={{ marginTop: 8 }}>
+            <Field label={tr(lang, 'Motif de séjour (statistiques DTA)', 'Stay purpose (DTA stats)', 'غرض الإقامة (إحصائيات السياحة)')}>
+              <select className="select" value={stayPurpose} onChange={(e) => setStayPurpose(e.target.value)}>
+                {STAY_PURPOSES.map((p) => (
+                  <option key={p} value={p}>{stayPurposeLabel(p, lang)}</option>
+                ))}
+              </select>
             </Field>
           </div>
+          {editing && liveRes && (() => {
+            const fd = foreignDeclarationStatus(liveRes, guest, openedAtMs, state.settings)
+            if (!fd) return null
+            const cls = fd.status === 'overdue' ? 'bad' : fd.status === 'soon' ? 'warn' : fd.status === 'declared' ? 'good' : 'info'
+            const label = fd.status === 'declared'
+              ? `${t(lang, 'foreignDeclared')} · ${fd.channel}${fd.ref ? ` (${fd.ref})` : ''}`
+              : fd.status === 'overdue'
+                ? t(lang, 'foreignOverdue', { h: Math.abs(fd.hoursLeft) })
+                : fd.status === 'soon'
+                  ? t(lang, 'foreignSoon', { h: fd.hoursLeft })
+                  : t(lang, 'foreignOk', { h: fd.hoursLeft })
+            return (
+              <div className="folio-box" style={{ marginTop: 8 }}>
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div>
+                    <b>{t(lang, 'foreignDeclTitle')}</b>
+                    <span className={`pill ${cls}`} style={{ marginInlineStart: 8 }}>{label}</span>
+                  </div>
+                  {fd.status !== 'declared' && (
+                    <button type="button" className="btn sm gold" onClick={() => setFDeclOpen((v) => !v)}>
+                      {t(lang, 'foreignMarkBtn')}
+                    </button>
+                  )}
+                </div>
+                {fDeclOpen && fd.status !== 'declared' && (
+                  <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                    <select className="select" value={fDeclChannel} onChange={(e) => setFDeclChannel(e.target.value)} style={{ width: 200 }}>
+                      <option value="police">{t(lang, 'foreignPolice')}</option>
+                      <option value="gendarmerie">{t(lang, 'foreignGendarmerie')}</option>
+                      <option value="commune">{t(lang, 'foreignCommune')}</option>
+                    </select>
+                    <input className="input" style={{ flex: 1, minWidth: 160 }} placeholder={t(lang, 'foreignRef')} value={fDeclRef} onChange={(e) => setFDeclRef(e.target.value)} />
+                    <button
+                      type="button"
+                      className="btn sm good"
+                      onClick={() => {
+                        api.markForeignDeclared(liveRes.id, fDeclChannel, fDeclRef)
+                        setFDeclOpen(false)
+                        setFDeclRef('')
+                      }}
+                    >
+                      {t(lang, 'save')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div className="fields two" style={{ marginTop: 8 }}>
             <Field label={t(lang, 'wakeUp')}>
               <input className="input" type="time" value={wakeUp} onChange={(e) => setWakeUp(e.target.value)} />
@@ -847,9 +1005,124 @@ export function ReservationModal({ initial, onClose }) {
               <input className="input" value={requests} onChange={(e) => setRequests(e.target.value)} placeholder={t(lang, 'requestsPh')} />
             </Field>
           </div>
+          <div style={{ marginTop: 8 }}>
+            <label className="check-row">
+              <input type="checkbox" checked={delayedEntry} onChange={(e) => setDelayedEntry(e.target.checked)} />
+              {t(lang, 'delayedEntryLabel')}
+            </label>
+            {delayedEntry && (
+              <div className="fields two" style={{ marginTop: 6 }}>
+                <Field label={t(lang, 'delayedEntryReason')}>
+                  <input className="input" value={delayedReason} onChange={(e) => setDelayedReason(e.target.value)} placeholder="Coupure électrique / secours papier" />
+                </Field>
+                <Field label={t(lang, 'delayedEntryActual')}>
+                  <input className="input" type="datetime-local" value={delayedActualAt} onChange={(e) => setDelayedActualAt(e.target.value)} />
+                </Field>
+              </div>
+            )}
+          </div>
           <Field label={t(lang, 'notes')}>
             <textarea className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t(lang, 'notesPh')} />
           </Field>
+
+          {editing && liveRes && (() => {
+            const roomObj = api.roomById(liveRes.roomId)
+            const showIn = liveRes.status === 'option' || liveRes.status === 'confirmed'
+            const showOut = liveRes.status === 'checked_in'
+            const items = showIn
+              ? buildCheckInChecklist(liveRes, guest, roomObj, state.settings)
+              : showOut
+                ? buildCheckOutChecklist(liveRes, fo, roomObj)
+                : []
+            const LABELS = {
+              chkIdentity: lang === 'ar' ? 'التحقق من الهوية والجنسية' : lang === 'en' ? 'Identity & nationality verified' : 'Identité et nationalité vérifiées',
+              chkOccupants: lang === 'ar' ? 'تسجيل النزلاء' : lang === 'en' ? 'Occupants recorded' : 'Occupants renseignés',
+              chkRoomReady: lang === 'ar' ? 'الغرفة جاهزة / مفحوصة' : lang === 'en' ? 'Room ready / inspected' : 'Chambre prête / inspectée',
+              chkPoliceForm: lang === 'ar' ? 'ورقة الشرطة / الأجنبي' : lang === 'en' ? 'Police / foreign form' : 'Fiche police / étranger',
+              chkExtrasVerified: lang === 'ar' ? 'مراجعة الخدمات الإضافية' : lang === 'en' ? 'Extras & minibar checked' : 'Prestations / minibar vérifiés',
+              chkBalanceSettled: lang === 'ar' ? 'مراجعة الرصيد المتبقي' : lang === 'en' ? 'Remaining balance reviewed' : 'Solde vérifié',
+              chkDocumentIssued: lang === 'ar' ? 'إصدار الفاتورة / الوصل' : lang === 'en' ? 'Invoice / receipt issued' : 'Facture / reçu remis',
+              chkHkHandoff: lang === 'ar' ? 'إحالة الغرفة للتنظيف بعد المغادرة' : lang === 'en' ? 'Room queued for housekeeping' : 'Remise au ménage prévue',
+            }
+            const visibleNotes = filterVisibleNotes(liveRes.scopedNotes, state.user?.role)
+            const editableScopes = NOTE_SCOPES.filter((sc) => canEditNoteScope(state.user?.role, sc))
+            const SCOPE_LBL = {
+              ops: lang === 'ar' ? 'تشغيل (استقبال/تدبير)' : lang === 'en' ? 'Operations (desk/HK)' : 'Opérationnel (réception/ménage)',
+              billing: lang === 'ar' ? 'فوترة (محاسبة)' : lang === 'en' ? 'Billing / Accounting' : 'Facturation / Comptabilité',
+              management: lang === 'ar' ? 'الإدارة فقط' : lang === 'en' ? 'Management only' : 'Direction uniquement',
+            }
+            return (
+              <>
+                {items.length > 0 && (
+                  <div className="folio-box" style={{ marginTop: 10 }}>
+                    <b style={{ display: 'block', marginBottom: 6 }}>
+                      {showIn
+                        ? (lang === 'ar' ? 'قائمة التحقق عند الوصول (دون دفع تلقائي)' : lang === 'en' ? 'Arrival Checklist (no auto-payment)' : 'Liste de contrôle d’arrivée (sans paiement auto)')
+                        : (lang === 'ar' ? 'قائمة التحقق عند المغادرة' : lang === 'en' ? 'Departure Checklist' : 'Liste de contrôle de départ')}
+                    </b>
+                    <div className="fields" style={{ gap: 4 }}>
+                      {items.map((it) => (
+                        <div key={it.id} className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+                          <span>{it.done ? '✓' : '○'} {LABELS[it.labelKey] || it.labelKey}{it.meta ? ` (${it.meta})` : ''}</span>
+                          <span className={`pill ${it.tone}`}>{it.done ? 'OK' : 'À vérifier'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="folio-box" style={{ marginTop: 10 }}>
+                  <b style={{ display: 'block', marginBottom: 6 }}>
+                    {lang === 'ar' ? 'ملاحظات محمية حسب الدور' : lang === 'en' ? 'Role-Scoped Notes' : 'Notes cloisonnées par catégorie'}
+                  </b>
+                  {editableScopes.length > 0 && (
+                    <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+                      <select
+                        className="select"
+                        style={{ width: 200 }}
+                        value={editableScopes.includes(scopedNoteScope) ? scopedNoteScope : editableScopes[0]}
+                        onChange={(e) => setScopedNoteScope(e.target.value)}
+                      >
+                        {editableScopes.map((sc) => <option key={sc} value={sc}>{SCOPE_LBL[sc]}</option>)}
+                      </select>
+                      <input
+                        className="input"
+                        style={{ flex: 1, minWidth: 160 }}
+                        value={scopedNoteText}
+                        onChange={(e) => setScopedNoteText(e.target.value)}
+                        placeholder={lang === 'ar' ? 'إضافة ملاحظة…' : lang === 'en' ? 'Add scoped note…' : 'Ajouter une note protégée…'}
+                      />
+                      <button
+                        type="button"
+                        className="btn sm gold"
+                        disabled={!scopedNoteText.trim()}
+                        onClick={() => {
+                          const sc = editableScopes.includes(scopedNoteScope) ? scopedNoteScope : editableScopes[0]
+                          api.addScopedNote(liveRes.id, sc, scopedNoteText.trim())
+                          setScopedNoteText('')
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                  {visibleNotes.length === 0 ? (
+                    <div className="tiny muted">{t(lang, 'none')}</div>
+                  ) : (
+                    visibleNotes.map((n) => (
+                      <div key={n.id} className="tiny" style={{ padding: '4px 0', borderTop: '1px solid var(--border)' }}>
+                        <span className={`pill ${n.scope === 'management' ? 'bad' : n.scope === 'billing' ? 'warn' : 'info'}`} style={{ marginInlineEnd: 6 }}>
+                          {SCOPE_LBL[n.scope] || n.scope}
+                        </span>
+                        <span>{n.text}</span>
+                        <span className="muted"> · {n.by}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )
+          })()}
         </div>
       )}
 
@@ -867,6 +1140,43 @@ export function ReservationModal({ initial, onClose }) {
           setPayMethod={setPayMethod}
           onReceipt={() => setPrintMode('receipt')}
         />
+      )}
+
+      {tab === 'timeline' && liveRes && (
+        <div className="fields">
+          {liveRes.delayedEntry && (
+            <div className="folio-box">
+              <b>{t(lang, 'delayedEntryLabel')}</b>
+              <div className="tiny muted">
+                {liveRes.delayedReason || '—'}{liveRes.delayedActualAt ? ` · ${liveRes.delayedActualAt}` : ''}
+              </div>
+            </div>
+          )}
+          {(liveRes.timeline || []).length === 0 ? (
+            <p className="muted">{t(lang, 'stayTimelineEmpty')}</p>
+          ) : (
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>{t(lang, 'date')}</th>
+                  <th>{t(lang, 'action')}</th>
+                  <th>{t(lang, 'desc')}</th>
+                  <th>{t(lang, 'users')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...(liveRes.timeline || [])].reverse().map((ev, idx) => (
+                  <tr key={`${ev.at}-${idx}`}>
+                    <td className="num">{formatTime(ev.at, lang)}</td>
+                    <td><b>{t(lang, `tl_${ev.type}`) === `tl_${ev.type}` ? ev.type : t(lang, `tl_${ev.type}`)}</b></td>
+                    <td className="tiny muted">{ev.detail || '—'}</td>
+                    <td className="tiny">{ev.by || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       )}
     </Modal>
   )
@@ -887,13 +1197,20 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
   const fo = api.folioOf(res)
   const guest = api.guestById(res.guestId)
   const room = api.roomById(res.roomId)
+  const splitCfg = normalizeBillingSplit(res.billingSplit)
+  const splitSum = splitBillingSummary(res, state.settings, state)
   const [extraDesc, setExtraDesc] = useState('')
   const [extraAmt, setExtraAmt] = useState('')
+  const [extraVat, setExtraVat] = useState('')
+  const [extraBillTo, setExtraBillTo] = useState('guest')
   const [fbQty, setFbQty] = useState(1)
   const [payRef, setPayRef] = useState('')
+  const [payTarget, setPayTarget] = useState('guest')
   const [discPct, setDiscPct] = useState(res.discountPercent || 0)
   const [discAmt, setDiscAmt] = useState(res.discountAmount || 0)
   const [discReason, setDiscReason] = useState(res.discountReason || '')
+  const [revTargetId, setRevTargetId] = useState('')
+  const [revReason, setRevReason] = useState('')
 
   function svcById(id) {
     return state.services.find((s) => s.id === id)
@@ -902,7 +1219,15 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
     const a = Number(amount)
     const d = String(desc || '').trim()
     if (!d || Number.isNaN(a) || a < 0) return
-    api.addCharge(res.id, { desc: d, amount: a, qty: Number(qty) || 1, kind: kind || 'fb' })
+    const payload = {
+      desc: d,
+      amount: a,
+      qty: Number(qty) || 1,
+      kind: kind || 'fb',
+      billTo: splitCfg.enabled ? extraBillTo : 'guest',
+    }
+    if (extraVat !== '') payload.vatRate = Number(extraVat)
+    api.addCharge(res.id, payload)
     api.toast(t(lang, 'extraOk'))
   }
   function addQuick(id) {
@@ -927,11 +1252,24 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
     setExtraDesc('')
     setExtraAmt('')
   }
-  function addPay(amount, method, nightsCount = 0, cover = 'deposit') {
+  function addPay(amount, method, nightsCount = 0, cover = 'deposit', explicitTarget = null) {
     const v = Number(amount)
-    if (!v) return
+    if (!Number.isFinite(v) || v <= 0) return
     const m = method || payMethod
-    api.addPayment(res.id, { amount: v, method: m, ref: payRef.trim(), nights: Number(nightsCount) || 0, cover })
+    const refTrim = payRef.trim()
+    if ((m === 'cheque' || m === 'transfer') && !refTrim) {
+      api.toast(t(lang, 'payRefRequired'))
+      return
+    }
+    api.addPayment(res.id, {
+      amount: v,
+      method: m,
+      ref: refTrim,
+      nights: Number(nightsCount) || 0,
+      cover,
+      folioTarget: explicitTarget || (splitCfg.enabled ? payTarget : 'guest'),
+      idempotencyKey: uid('ik'),
+    })
     setPayAmount('')
     if (m !== 'cheque' && m !== 'transfer') setPayRef('')
     api.toast(t(lang, 'paymentOk'))
@@ -943,6 +1281,19 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
       discountReason: discReason,
     })
     api.toast(t(lang, 'discountOk'))
+  }
+  function updateSplit(patch) {
+    api.setBillingSplit(res.id, { ...splitCfg, ...patch })
+  }
+  function printSplit(target) {
+    const hotel = state.settings || {}
+    const year = (state.today || todayISO()).slice(0, 4)
+    const noKey = target === 'company' ? 'companyInvoiceNo' : 'guestInvoiceNo'
+    const countKey = target === 'company' ? 'companyInvoicePrintCount' : 'guestInvoicePrintCount'
+    const invNo = res[noKey] || formatSequentialInvoiceNo((Number(hotel.invoiceSeq) || 0) + 1, hotel, year)
+    const nextCount = Number(res[countKey] || 0) + 1
+    api.issueSplitInvoice(res.id, target)
+    printSplitInvoice(state, { ...res, [noKey]: invNo, [countKey]: nextCount }, target, t, lang)
   }
 
   return (
@@ -961,53 +1312,104 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
           </thead>
           <tbody>
             <tr>
-              <td>{t(lang, 'roomNights')} · {t(lang, 'roomNo', { n: room?.number })}</td>
+              <td>
+                {t(lang, 'roomNights')} · {t(lang, 'roomNo', { n: room?.number })}
+                {splitCfg.enabled && (
+                  <span className={`pill ${splitCfg.companyCoversRoom ? 'info' : ''}`} style={{ marginInlineStart: 6 }}>
+                    {splitCfg.companyCoversRoom ? tr(lang, 'Société', 'Company', 'الشركة') : tr(lang, 'Client', 'Guest', 'النزيل')}
+                  </span>
+                )}
+              </td>
               <td className="right num">{fo.n}</td>
               <td className="right num">{money(fo.room, lang)}</td>
               <td></td>
             </tr>
             {fo.meal > 0 && (
               <tr>
-                <td>{t(lang, 'meals')} · {t(lang, MEAL_KEY[res.mealPlan])}</td>
+                <td>
+                  {t(lang, 'meals')} · {t(lang, MEAL_KEY[res.mealPlan])}
+                  {splitCfg.enabled && (
+                    <span className={`pill ${splitCfg.companyCoversMeal ? 'info' : ''}`} style={{ marginInlineStart: 6 }}>
+                      {splitCfg.companyCoversMeal ? tr(lang, 'Société', 'Company', 'الشركة') : tr(lang, 'Client', 'Guest', 'النزيل')}
+                    </span>
+                  )}
+                </td>
                 <td className="right num">{fo.n} × {res.adults}</td>
                 <td className="right num">{money(fo.meal, lang)}</td>
                 <td></td>
               </tr>
             )}
-            {(res.charges || []).map((c) => (
-              <tr key={c.id}>
-                <td>
-                  {c.desc}
-                  <div className="tiny muted">{t(lang, c.kind === 'service' ? 'groupService' : 'groupFb')}</div>
-                </td>
-                <td className="right num">{c.qty}</td>
-                <td className="right num">{money(c.amount * c.qty, lang)}</td>
-                <td>
-                  <button className="btn sm ghost" title={t(lang, 'removeLine')} onClick={() => api.removeCharge(res.id, c.id)}>
-                    <Icon name="x" size={14} />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {(res.charges || []).map((c) => {
+              const effVat = c.vatRate !== undefined && c.vatRate !== null ? Number(c.vatRate) : fo.taxRate
+              const isCompanyCharge = splitCfg.enabled && c.billTo === 'company'
+              return (
+                <tr key={c.id}>
+                  <td>
+                    {c.desc}
+                    <div className="tiny muted">
+                      {t(lang, c.kind === 'service' ? 'groupService' : 'groupFb')}
+                      {` · TVA ${effVat} %`}
+                    </div>
+                  </td>
+                  <td className="right num">{c.qty}</td>
+                  <td className="right num">{money(c.amount * c.qty, lang)}</td>
+                  <td>
+                    <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                      {splitCfg.enabled && (
+                        <button
+                          type="button"
+                          className={`btn sm ${isCompanyCharge ? 'info' : 'ghost'}`}
+                          title={tr(lang, 'Basculer payeur Société / Client', 'Toggle Company / Guest payer', 'تبديل الدافع')}
+                          onClick={() => api.patchCharge(res.id, c.id, { billTo: isCompanyCharge ? 'guest' : 'company' })}
+                        >
+                          {isCompanyCharge ? tr(lang, 'Société', 'Company', 'الشركة') : tr(lang, 'Client', 'Guest', 'النزيل')}
+                        </button>
+                      )}
+                      <button className="btn sm ghost" title={t(lang, 'removeLine')} onClick={() => api.removeCharge(res.id, c.id)}>
+                        <Icon name="x" size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
 
         <div className="fb-box">
           <div className="card-h" style={{ paddingLeft: 0, paddingRight: 0, border: 0 }}>{t(lang, 'fbTitle')}</div>
           <p className="tiny muted" style={{ marginBottom: 10 }}>{t(lang, 'fbHint')}</p>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <label className="field" style={{ width: 80 }}>
+          <div className="row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
+            <label className="field" style={{ width: 74 }}>
               <span>{t(lang, 'qty')}</span>
               <input className="input" type="number" min="1" value={fbQty} onChange={(e) => setFbQty(e.target.value)} />
             </label>
-            <label className="field" style={{ width: 130 }}>
+            <label className="field" style={{ width: 120 }}>
               <span>{t(lang, 'amount')}</span>
               <input className="input" type="number" min="0" placeholder="DA" value={extraAmt} onChange={(e) => setExtraAmt(e.target.value)} />
             </label>
-            <label className="field" style={{ flex: 1 }}>
+            <label className="field" style={{ flex: 1, minWidth: 140 }}>
               <span>{t(lang, 'extraDesc')}</span>
               <input className="input" placeholder={t(lang, 'fbOther')} value={extraDesc} onChange={(e) => setExtraDesc(e.target.value)} />
             </label>
+            <label className="field" style={{ width: 120 }}>
+              <span>{tr(lang, 'TVA ligne', 'Line VAT', 'نسبة TVA')}</span>
+              <select className="select" value={extraVat} onChange={(e) => setExtraVat(e.target.value)}>
+                <option value="">{tr(lang, `Défaut (${fo.taxRate}%)`, `Default (${fo.taxRate}%)`, `افتراضي (${fo.taxRate}%)`)}</option>
+                {VAT_RATE_CHOICES.map((r) => (
+                  <option key={r} value={String(r)}>{r} %</option>
+                ))}
+              </select>
+            </label>
+            {splitCfg.enabled && (
+              <label className="field" style={{ width: 130 }}>
+                <span>{tr(lang, 'Facturer à', 'Bill to', 'الفوترة على')}</span>
+                <select className="select" value={extraBillTo} onChange={(e) => setExtraBillTo(e.target.value)}>
+                  <option value="guest">{tr(lang, 'Client (extras)', 'Guest (extras)', 'النزيل')}</option>
+                  <option value="company">{tr(lang, 'Société', 'Company', 'الشركة')}</option>
+                </select>
+              </label>
+            )}
           </div>
           <div className="row">
             <button className="btn sm gold" onClick={() => addQuick('s_bf')}>{t(lang, 'fbBreakfast')}</button>
@@ -1085,6 +1487,106 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
           </label>
         </div>
 
+        <div className="folio-box" style={{ marginTop: 14 }}>
+          <label className="check-row" style={{ fontWeight: 700 }}>
+            <input
+              type="checkbox"
+              checked={splitCfg.enabled}
+              onChange={(e) => updateSplit({ enabled: e.target.checked })}
+            />
+            {tr(
+              lang,
+              'Facturation scindée (Société / Extras client — 2 factures distinctes)',
+              'Split billing (Company / Guest extras — 2 separate invoices)',
+              'فوترة منفصلة (فاتورة الشركة / فاتورة إضافات النزيل)',
+            )}
+          </label>
+          {splitCfg.enabled && (
+            <>
+              <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={splitCfg.companyCoversRoom}
+                    onChange={(e) => updateSplit({ companyCoversRoom: e.target.checked })}
+                  />
+                  {tr(lang, 'Société paie la chambre', 'Company pays room', 'الشركة تدفع الغرفة')}
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={splitCfg.companyCoversMeal}
+                    onChange={(e) => updateSplit({ companyCoversMeal: e.target.checked })}
+                  />
+                  {tr(lang, 'Société paie les repas', 'Company pays meals', 'الشركة تدفع الوجبات')}
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={splitCfg.companyCoversEarlyLate}
+                    onChange={(e) => updateSplit({ companyCoversEarlyLate: e.target.checked })}
+                  />
+                  {tr(lang, 'Société paie Early / Late', 'Company pays Early / Late', 'الشركة تدفع الدخول المبكر / المغادرة المتأخرة')}
+                </label>
+              </div>
+              <div className="fields two" style={{ marginTop: 10 }}>
+                <div className="card" style={{ margin: 0 }}>
+                  <div className="card-b" style={{ padding: 10 }}>
+                    <div className="tiny muted">{tr(lang, 'Folio Société', 'Company Folio', 'ملف الشركة')}</div>
+                    <b>{splitSum.party.company || tr(lang, 'Aucune société liée', 'No company linked', 'لا توجد شركة مرتبطة')}</b>
+                    <div className="folio-line"><span>TTC</span><span className="num">{money(splitSum.company.gross, lang)}</span></div>
+                    <div className="folio-line"><span>{t(lang, 'paid')}</span><span className="num">{money(splitSum.company.paid, lang)}</span></div>
+                    <div className={`folio-line ${splitSum.company.due > 0 ? 'due' : 'ok'}`}>
+                      <span>{t(lang, 'restDue')}</span>
+                      <b className="num">{money(Math.max(0, splitSum.company.due), lang)}</b>
+                    </div>
+                    <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn sm gold" onClick={() => printSplit('company')}>
+                        <Icon name="print" size={14} /> {tr(lang, 'Facture Société', 'Company Invoice', 'فاتورة الشركة')}
+                      </button>
+                      {splitSum.company.due > 0 && (
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          onClick={() => addPay(splitSum.company.due, payMethod, 0, 'stay', 'company')}
+                        >
+                          {tr(lang, 'Solder Société', 'Settle Company', 'تسديد الشركة')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="card" style={{ margin: 0 }}>
+                  <div className="card-b" style={{ padding: 10 }}>
+                    <div className="tiny muted">{tr(lang, 'Folio Client (Extras)', 'Guest Folio (Extras)', 'ملف النزيل (إضافات)')}</div>
+                    <b>{guestName(guest)}</b>
+                    <div className="folio-line"><span>TTC</span><span className="num">{money(splitSum.guest.gross, lang)}</span></div>
+                    <div className="folio-line"><span>{t(lang, 'paid')}</span><span className="num">{money(splitSum.guest.paid, lang)}</span></div>
+                    <div className={`folio-line ${splitSum.guest.due > 0 ? 'due' : 'ok'}`}>
+                      <span>{t(lang, 'restDue')}</span>
+                      <b className="num">{money(Math.max(0, splitSum.guest.due), lang)}</b>
+                    </div>
+                    <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn sm gold" onClick={() => printSplit('guest')}>
+                        <Icon name="print" size={14} /> {tr(lang, 'Facture Client', 'Guest Invoice', 'فاتورة النزيل')}
+                      </button>
+                      {splitSum.guest.due > 0 && (
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          onClick={() => addPay(splitSum.guest.due, payMethod, 0, 'deposit', 'guest')}
+                        >
+                          {tr(lang, 'Solder Client', 'Settle Guest', 'تسديد النزيل')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
         <div className="card-h" style={{ paddingLeft: 0, paddingRight: 0, marginTop: 16 }}>{t(lang, 'payments')}</div>
         <table className="data">
           <thead>
@@ -1101,46 +1603,120 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
             {(res.payments || []).length === 0 && (
               <tr><td colSpan={6} className="muted">{t(lang, 'none')}</td></tr>
             )}
-            {(res.payments || []).map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <select
-                    className="select"
-                    style={{ width: 150 }}
-                    value={p.method || 'cash'}
-                    onChange={(e) => api.patchPayment(res.id, p.id, { method: e.target.value })}
-                  >
-                    {PAYS.map((m) => <option key={m} value={m}>{t(lang, PAY_KEY[m])}</option>)}
-                  </select>
-                </td>
-                <td>
-                  <input
-                    className="input"
-                    style={{ width: 120 }}
-                    value={p.ref || ''}
-                    placeholder={p.method === 'cheque' || p.method === 'transfer' ? t(lang, 'payRef') : ''}
-                    onChange={(e) => api.patchPayment(res.id, p.id, { ref: e.target.value })}
-                  />
-                </td>
-                <td>{formatDate(p.date, lang, { short: true })}</td>
-                <td className="right num">{money(p.amount, lang)}</td>
-                <td className="num">{p.nights ? p.nights : '—'}</td>
-                <td>
-                  <button className="btn sm ghost" title={t(lang, 'removeLine')} onClick={() => api.removePayment(res.id, p.id)}>
-                    <Icon name="x" size={14} />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {(res.payments || []).map((p) => {
+              const isReversal = Number(p.amount) < 0 || Boolean(p.reversedPaymentId)
+              const alreadyReversed = (res.payments || []).some((x) => x.reversedPaymentId === p.id)
+              return (
+                <tr key={p.id}>
+                  <td>
+                    {isReversal ? (
+                      <div>
+                        <span className="pill bad">{t(lang, 'reversalBadge')}</span>
+                        <div className="tiny muted">{t(lang, PAY_KEY[p.method] || p.method)}</div>
+                      </div>
+                    ) : (
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <select
+                          className="select"
+                          style={{ width: 150 }}
+                          value={p.method || 'cash'}
+                          onChange={(e) => api.patchPayment(res.id, p.id, { method: e.target.value })}
+                        >
+                          {PAYS.map((m) => <option key={m} value={m}>{t(lang, PAY_KEY[m])}</option>)}
+                        </select>
+                        {splitCfg.enabled && (
+                          <span className={`pill ${p.folioTarget === 'company' ? 'info' : ''}`}>
+                            {p.folioTarget === 'company' ? tr(lang, 'Société', 'Company', 'الشركة') : tr(lang, 'Client', 'Guest', 'النزيل')}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    {isReversal ? (
+                      <span className="tiny muted">{p.reason || p.note || p.ref || '—'}</span>
+                    ) : (
+                      <input
+                        className="input"
+                        style={{ width: 120 }}
+                        value={p.ref || ''}
+                        placeholder={p.method === 'cheque' || p.method === 'transfer' ? t(lang, 'payRef') : ''}
+                        onChange={(e) => api.patchPayment(res.id, p.id, { ref: e.target.value })}
+                      />
+                    )}
+                  </td>
+                  <td>{formatDate(p.date, lang, { short: true })}</td>
+                  <td className="right num" style={isReversal ? { color: 'var(--bad)' } : undefined}>{money(p.amount, lang)}</td>
+                  <td className="num">{p.nights ? p.nights : '—'}</td>
+                  <td>
+                    {!isReversal && !alreadyReversed && (
+                      <div className="row" style={{ gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          title={t(lang, 'reversePayment')}
+                          onClick={() => { setRevTargetId(p.id); setRevReason('') }}
+                        >
+                          {t(lang, 'reversePayment')}
+                        </button>
+                        <button className="btn sm ghost" title={t(lang, 'removeLine')} onClick={() => api.removePayment(res.id, p.id)}>
+                          <Icon name="x" size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
-        <div className="row" style={{ marginTop: 10 }}>
+        {revTargetId && (
+          <div className="folio-box" style={{ marginTop: 8 }}>
+            <div className="tiny" style={{ fontWeight: 700, marginBottom: 6 }}>{t(lang, 'reverseReasonPrompt')}</div>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 180 }}
+                value={revReason}
+                onChange={(e) => setRevReason(e.target.value)}
+                placeholder={t(lang, 'reverseReasonPrompt')}
+              />
+              <button
+                type="button"
+                className="btn sm danger"
+                disabled={!revReason.trim()}
+                onClick={() => {
+                  api.reversePayment(res.id, revTargetId, revReason.trim())
+                  setRevTargetId('')
+                  setRevReason('')
+                }}
+              >
+                {t(lang, 'reversePayment')}
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => setRevTargetId('')}>{t(lang, 'close')}</button>
+            </div>
+          </div>
+        )}
+        <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
           <input className="input" type="number" placeholder={t(lang, 'amount')} style={{ width: 140 }} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
           <select className="select" style={{ width: 160 }} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
             {PAYS.map((p) => <option key={p} value={p}>{t(lang, PAY_KEY[p])}</option>)}
           </select>
+          {splitCfg.enabled && (
+            <select className="select" style={{ width: 140 }} value={payTarget} onChange={(e) => setPayTarget(e.target.value)}>
+              <option value="guest">{tr(lang, 'Folio Client', 'Guest Folio', 'ملف النزيل')}</option>
+              <option value="company">{tr(lang, 'Folio Société', 'Company Folio', 'ملف الشركة')}</option>
+            </select>
+          )}
           {(payMethod === 'cheque' || payMethod === 'transfer') && (
-            <input className="input" style={{ width: 140 }} placeholder={t(lang, 'payRef')} value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+            <input
+              className="input"
+              style={{ width: 175, borderColor: !payRef.trim() ? 'var(--warn)' : undefined }}
+              placeholder={t(lang, 'payRefHint')}
+              required
+              value={payRef}
+              onChange={(e) => setPayRef(e.target.value)}
+            />
           )}
           <button className="btn sm gold" onClick={() => addPay(payAmount, payMethod)}>{t(lang, 'collect')}</button>
           {onReceipt && (
@@ -1170,7 +1746,16 @@ function FolioEditor({ res, lang, chargeId, setChargeId, chargeQty, setChargeQty
           <div className="folio-line"><span>{t(lang, 'extras')}</span><span className="num">{money(fo.extras, lang)}</span></div>
           {fo.discount > 0 && <div className="folio-line ok"><span>{t(lang, 'discount')}{res.discountReason ? ` · ${res.discountReason}` : ''}</span><span className="num">− {money(fo.discount, lang)}</span></div>}
           <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'htDont' : 'htLabel')}</span><span className="num">{money(fo.ht, lang)}</span></div>
-          {fo.tva > 0 && <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: fo.taxRate })}</span><span className="num">{money(fo.tva, lang)}</span></div>}
+          {(fo.vatBreakdown || []).length > 1 ? (
+            fo.vatBreakdown.map((b) => (
+              <div key={b.rate} className="folio-line">
+                <span>{b.rate > 0 ? `${t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: b.rate })} (HT ${money(b.ht, lang)})` : tr(lang, 'Exonéré TVA 0 %', 'VAT Exempt 0%', 'معفى 0%')}</span>
+                <span className="num">{money(b.tva, lang)}</span>
+              </div>
+            ))
+          ) : (
+            fo.tva > 0 && <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: fo.taxRate })}</span><span className="num">{money(fo.tva, lang)}</span></div>
+          )}
           {fo.stay > 0 && <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'stayTaxDont' : 'stayTax')}</span><span className="num">{money(fo.stay, lang)}</span></div>}
           <div className="folio-line"><span>{t(lang, 'nightsPlanned')}</span><b className="num">{fo.n}</b></div>
           <div className="folio-line total"><span>{t(lang, 'stayTotal')}</span><span className="num">{money(fo.gross, lang)}</span></div>
@@ -1202,6 +1787,16 @@ function HotelDocHead({ hotel, lang, title, numberLabel, number }) {
         <h3>{name}</h3>
         {addr ? <div className="tiny muted">{addr}</div> : null}
         <div className="tiny muted">{[hotel.phone, hotel.email].filter(Boolean).join(' · ')}</div>
+        {(hotel.rc || hotel.nif || hotel.nis || hotel.ai) ? (
+          <div className="tiny muted" style={{ marginTop: 2 }}>
+            {[
+              hotel.rc ? `RC: ${hotel.rc}` : '',
+              hotel.nif ? `NIF: ${hotel.nif}` : '',
+              hotel.nis ? `NIS: ${hotel.nis}` : '',
+              hotel.ai ? `AI: ${hotel.ai}` : '',
+            ].filter(Boolean).join(' · ')}
+          </div>
+        ) : null}
       </div>
       <div style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
         <h1>{title}</h1>
@@ -1250,65 +1845,62 @@ export function InvoiceSheet({ res, onClose }) {
   const api = useStore()
   const { state } = api
   const lang = state.lang
-  const guest = api.guestById(res.guestId)
-  const room = api.roomById(res.roomId)
+  const liveRes = api.resById(res.id) || res
+  const guest = api.guestById(liveRes.guestId)
+  const room = api.roomById(liveRes.roomId)
   const tp = api.typeById(room?.typeId)
-  const fo = api.folioOf(res)
+  const fo = api.folioOf(liveRes)
   const hotel = state.settings
-  const no = invoiceNumber(res, hotel)
+  const no = invoiceNumber(liveRes, hotel)
+  const printCount = Number(liveRes.invoicePrintCount || 0)
+  const isCopyPreview = printCount >= 1
+
+  function prepareIssuedSnapshot() {
+    const year = (state.today || todayISO()).slice(0, 4)
+    const issuedNo = liveRes.invoiceNo || formatSequentialInvoiceNo((Number(hotel.invoiceSeq) || 0) + 1, hotel, year)
+    const nextCount = printCount + 1
+    api.issueInvoice(liveRes.id)
+    return { ...liveRes, invoiceNo: issuedNo, invoicePrintCount: nextCount }
+  }
 
   const lines = [
-    { desc: `${t(lang, 'roomNights')} ${t(lang, 'roomNo', { n: room?.number })} · ${roomTypeName(tp, lang)}`, qty: fo.n, unit: res.rate, total: fo.room },
+    { desc: `${t(lang, 'roomNights')} ${t(lang, 'roomNo', { n: room?.number })} · ${roomTypeName(tp, lang)}`, qty: fo.n, unit: liveRes.rate, total: fo.room },
   ]
   if (fo.meal) {
     lines.push({
-      desc: `${t(lang, 'meals')} · ${t(lang, MEAL_KEY[res.mealPlan])}`,
-      qty: fo.n * (res.adults || 1),
-      unit: (state.settings.mealRates || {})[res.mealPlan] || 0,
+      desc: `${t(lang, 'meals')} · ${t(lang, MEAL_KEY[liveRes.mealPlan])}`,
+      qty: fo.n * (liveRes.adults || 1),
+      unit: (state.settings.mealRates || {})[liveRes.mealPlan] || 0,
       total: fo.meal,
     })
   }
   if (fo.early) lines.push({ desc: t(lang, 'earlyCheckIn'), qty: 1, unit: fo.early, total: fo.early })
   if (fo.late) lines.push({ desc: t(lang, 'lateCheckOut'), qty: 1, unit: fo.late, total: fo.late })
-  ;(res.charges || []).forEach((c) => {
+  ;(liveRes.charges || []).forEach((c) => {
     lines.push({ desc: c.desc, qty: c.qty, unit: c.amount, total: c.amount * c.qty })
   })
 
-  function esc(s) {
-    return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-  }
   function savePdf() {
-    const hotelName = lang === 'ar' ? hotel.hotelNameAr : hotel.hotelNameFr
-    const addr = lang === 'ar' ? hotel.addressAr : hotel.addressFr
-    const dir = lang === 'ar' ? 'rtl' : 'ltr'
-    const rows = lines.map((l) => `<tr><td>${esc(l.desc)}</td><td>${l.qty}</td><td>${esc(money(l.unit, lang))}</td><td>${esc(money(l.total, lang))}</td></tr>`).join('')
-    const pays = (res.payments || []).map((p) => `${t(lang, PAY_KEY[p.method] || p.method)}${p.ref ? ` ${p.ref}` : ''} — ${money(p.amount, lang)}`).join('<br>')
-    const stamp = paidByText(res.payments, t, lang)
-    const html = `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><title>${esc(no)}</title>
-<style>body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;padding:28px;color:#111}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:start}h1{color:#122018;letter-spacing:.08em} .tot{font-weight:700}</style></head>
-<body>
-${hotel.logo ? `<p><img src="${hotel.logo}" alt="${esc(hotelName)}" style="height:72px;max-width:200px;object-fit:contain"></p>` : ''}
-<p><b>${esc(hotelName)}</b><br>${esc(addr)}<br>${esc(hotel.phone || '')}${hotel.email ? `<br>${esc(hotel.email)}` : ''}</p>
-<h1>${esc(t(lang, 'invoiceTitle'))}</h1>
-<p><b>${esc(t(lang, 'invoiceNo'))}</b> ${esc(no)}<br>${esc(guestName(guest))} · ${esc(guest?.phone || '')}<br>${esc(formatDate(res.checkIn, lang))} → ${esc(formatDate(res.checkOut, lang))} · ${esc(t(lang, 'roomNo', { n: room?.number }))}</p>
-<table><thead><tr><th>${esc(t(lang, 'line'))}</th><th>${esc(t(lang, 'qty'))}</th><th>${esc(t(lang, 'unit'))}</th><th>${esc(t(lang, 'total'))}</th></tr></thead><tbody>${rows}</tbody></table>
-<p>${fo.discount > 0 ? `${esc(t(lang, 'discount'))}${res.discountReason ? ` · ${esc(res.discountReason)}` : ''}: − ${esc(money(fo.discount, lang))}<br>` : ''}${esc(t(lang, fo.taxIncluded ? 'htDont' : 'htLabel'))} ${esc(money(fo.ht, lang))}<br>${fo.tva > 0 ? `${esc(t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: fo.taxRate }))} ${esc(money(fo.tva, lang))}<br>` : ''}${fo.stay > 0 ? `${esc(t(lang, fo.taxIncluded ? 'stayTaxDont' : 'stayTax'))} ${esc(money(fo.stay, lang))}<br>` : ''}<span class="tot"><b>${esc(t(lang, 'totalTtc'))} ${esc(money(fo.gross, lang))}</b></span>${fo.stamp > 0 ? `<br>${esc(stampDutyText(fo, t, lang))} ${esc(money(fo.stamp, lang))}<br><span class="tot"><b>${esc(t(lang, 'totalToPay'))} ${esc(money(fo.gross + fo.stamp, lang))}</b></span>` : fo.stampEnabled ? `<br>${esc(t(lang, 'stampDutyHint'))}` : ''}<br><b>${esc(stamp)}</b><br>${esc(t(lang, 'paid'))} ${esc(money(fo.paid, lang))}<br>${esc(t(lang, 'restDue'))} ${esc(money(Math.max(0, fo.due), lang))}</p>
-<p>${pays ? `${esc(t(lang, 'payments'))}<br>${pays}` : ''}</p>
-<p>${esc(t(lang, 'thankYou'))}</p>
-</body></html>`
-    downloadText(`${no}.html`, html)
+    const issued = prepareIssuedSnapshot()
+    const doc = invoiceDoc(state, issued, t, lang)
+    downloadText(`${doc.no}.html`, doc.html)
     api.toast(t(lang, 'pdfHint'))
+  }
+
+  function printNow() {
+    const issued = prepareIssuedSnapshot()
+    printInvoice(state, issued, t, lang)
   }
 
   return (
     <Modal
-      title={t(lang, 'invoice')}
+      title={`${t(lang, 'invoice')} · ${no}`}
       onClose={onClose}
       footer={
         <div className="no-print row" style={{ width: '100%', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <MailRow
             guestEmail={guest?.email}
-            getDoc={() => invoiceDoc(state, res, t, lang)}
+            getDoc={() => invoiceDoc(state, prepareIssuedSnapshot(), t, lang)}
             lang={lang}
             toast={api.toast}
           />
@@ -1316,24 +1908,35 @@ ${hotel.logo ? `<p><img src="${hotel.logo}" alt="${esc(hotelName)}" style="heigh
           <button className="btn ghost" onClick={savePdf}>
             <Icon name="download" size={16} /> {t(lang, 'savePdf')}
           </button>
-          <button className="btn gold" onClick={() => printInvoice(state, res, t, lang)}>
+          <button className="btn gold" onClick={printNow}>
             <Icon name="print" size={16} /> {t(lang, 'print')}
           </button>
         </div>
       }
     >
       <div className="invoice">
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <span className={`pill ${isCopyPreview ? 'bad' : 'good'}`}>
+            {isCopyPreview ? t(lang, 'invoiceCopyBadge') : t(lang, 'invoiceOriginalBadge')}
+          </span>
+          {printCount > 0 && (
+            <span className="tiny muted">{t(lang, 'invoiceIssuedCount', { n: printCount })}</span>
+          )}
+        </div>
         <HotelDocHead hotel={hotel} lang={lang} title={t(lang, 'invoiceTitle')} numberLabel={t(lang, 'invoiceNo')} number={no} />
         <div className="split">
           <div>
             <div className="tiny muted">{t(lang, 'billedTo')}</div>
             {(() => {
-              const bill = billedParty(res, state)
+              const bill = billedParty(liveRes, state)
               return (
                 <>
                   {bill.company ? <b>{bill.company}</b> : <b>{guestName(guest)}</b>}
                   {bill.company && <div className="tiny">{guestName(guest)}</div>}
-                  {bill.nif && <div className="tiny">{t(lang, 'nif')} {bill.nif}</div>}
+                  {bill.rc && <div className="tiny">RC: {bill.rc}</div>}
+                  {bill.nif && <div className="tiny">{t(lang, 'nif')}: {bill.nif}</div>}
+                  {bill.nis && <div className="tiny">NIS: {bill.nis}</div>}
+                  {bill.ai && <div className="tiny">AI: {bill.ai}</div>}
                   {bill.address && <div className="tiny">{bill.address}</div>}
                   <div className="tiny">{guest?.phone}</div>
                 </>
@@ -1369,7 +1972,16 @@ ${hotel.logo ? `<p><img src="${hotel.logo}" alt="${esc(hotelName)}" style="heigh
         <div style={{ maxWidth: 280, marginInlineStart: 'auto' }}>
           {fo.discount > 0 && <div className="folio-line ok"><span>{t(lang, 'discount')}{res.discountReason ? ` · ${res.discountReason}` : ''}</span><span className="num">− {money(fo.discount, lang)}</span></div>}
           <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'htDont' : 'htLabel')}</span><span className="num">{money(fo.ht, lang)}</span></div>
-          {fo.tva > 0 && <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: fo.taxRate })}</span><span className="num">{money(fo.tva, lang)}</span></div>}
+          {(fo.vatBreakdown || []).length > 1 ? (
+            fo.vatBreakdown.map((b) => (
+              <div key={b.rate} className="folio-line">
+                <span>{b.rate > 0 ? `${t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: b.rate })} (HT ${money(b.ht, lang)})` : tr(lang, 'Exonéré TVA 0 %', 'VAT Exempt 0%', 'معفى 0%')}</span>
+                <span className="num">{money(b.tva, lang)}</span>
+              </div>
+            ))
+          ) : (
+            fo.tva > 0 && <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'vatDont' : 'vatPct', { n: fo.taxRate })}</span><span className="num">{money(fo.tva, lang)}</span></div>
+          )}
           {fo.stay > 0 && <div className="folio-line"><span>{t(lang, fo.taxIncluded ? 'stayTaxDont' : 'stayTax')}</span><span className="num">{money(fo.stay, lang)}</span></div>}
           <div className="folio-line total"><span>{t(lang, 'totalTtc')}</span><b className="num">{money(fo.gross, lang)}</b></div>
           {fo.stamp > 0 && <div className="folio-line"><span>{stampDutyText(fo, t, lang)}</span><span className="num">{money(fo.stamp, lang)}</span></div>}

@@ -7,8 +7,10 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
+    "dev": "vite --host 0.0.0.0 --strictPort",
     "build": "vite build",
+    "lint": "oxlint src electron v2/hub",
+    "hub": "node v2/hub/index.js",
     "preview": "vite preview --host 0.0.0.0 --port 5173",
     "desktop": "electron electron/main.cjs",
     "build:update": "vite build && electron-builder --win dir --x64 && makensis installer.nsi",

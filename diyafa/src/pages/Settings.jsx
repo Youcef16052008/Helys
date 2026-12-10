@@ -1,15 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n.js'
 import { Icon } from '../icons.jsx'
-import { Field } from '../ui.jsx'
+import { Field, Modal } from '../ui.jsx'
 import { useStore } from '../store.jsx'
 import { can } from '../roles.js'
-import { formatTime, isGuestRoom, money, uid, readHotelLogo } from '../utils.js'
-import { listSnaps } from '../backup.js'
+import { csvCell, downloadJson, downloadText, formatTime, isGuestRoom, money, todayISO, uid, readHotelLogo } from '../utils.js'
+import { getSnap, listSnaps } from '../backup.js'
 import { downloadExcel, downloadPdfReport } from '../reports.js'
-import { bookLink, fetchIcs, parseIcs, waDigits } from '../ical.js'
+import { bookLink, downloadRoomIcal, fetchIcs, parseIcs, waDigits } from '../ical.js'
 import { hasSync, makeSyncCode, syncIps, syncPull, syncStartHub } from '../sync.js'
 import { COLOR_THEMES, normalizeColorTheme } from '../colorThemes.js'
+import { backupHealth, buildDiagnosticReport, filterAuditLog, previewSnapshot } from '../compliance.js'
+import {
+  CsvImportCard,
+  EncryptedBackupControls,
+  LocalHealthCard,
+  OtaReconciliationPanel,
+  SeasonalRatesCard,
+} from '../RoadmapPanels.jsx'
+import { ChannelManagerPanel, SatimGatewayPanel } from '../Phase3Panels.jsx'
 
 export default function Settings() {
   const api = useStore()
@@ -18,13 +27,52 @@ export default function Settings() {
   const [s, setS] = useState(state.settings)
   const [types, setTypes] = useState(state.roomTypes)
   const [services, setServices] = useState(state.services)
-  const [users, setUsers] = useState((state.users || []).filter((u) => ['admin', 'reception', 'accountant', 'restaurant', 'housekeeping', 'maintenance'].includes(u.role)))
+  const [users, setUsers] = useState((state.users || []).filter((u) => ['admin', 'manager', 'reception', 'accountant', 'restaurant', 'housekeeping', 'maintenance'].includes(u.role)))
   const [meName, setMeName] = useState(state.user?.name || '')
   const [meUser, setMeUser] = useState(state.user?.username || '')
   const [mePass, setMePass] = useState(state.user?.password || '')
   const [tab, setTab] = useState('hotel')
+  const [restorePreviewId, setRestorePreviewId] = useState('')
+  const [auditQ, setAuditQ] = useState('')
+  const [auditUser, setAuditUser] = useState('')
+  const [auditAction, setAuditAction] = useState('')
+  const [auditFrom, setAuditFrom] = useState('')
+  const [auditTo, setAuditTo] = useState('')
+  const [onlineNet, setOnlineNet] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
   const fileRef = useRef()
   const logoRef = useRef()
+
+  useEffect(() => {
+    const up = () => setOnlineNet(true)
+    const down = () => setOnlineNet(false)
+    try {
+      window.addEventListener('online', up)
+      window.addEventListener('offline', down)
+    } catch { /* ignore */ }
+    return () => {
+      try {
+        window.removeEventListener('online', up)
+        window.removeEventListener('offline', down)
+      } catch { /* ignore */ }
+    }
+  }, [])
+
+  const latestSnapAt = listSnaps()[0]?.at || state.lastBackupAt || 0
+  const bHealth = backupHealth({ lastBackupAt: latestSnapAt })
+  const auditUsers = useMemo(
+    () => [...new Set((state.audit || []).map((a) => a.userName).filter(Boolean))],
+    [state.audit],
+  )
+  const auditActions = useMemo(
+    () => [...new Set((state.audit || []).map((a) => a.action).filter(Boolean))],
+    [state.audit],
+  )
+  const filteredAudit = useMemo(
+    () => filterAuditLog(state.audit, { q: auditQ, user: auditUser, action: auditAction, from: auditFrom, to: auditTo }),
+    [state.audit, auditQ, auditUser, auditAction, auditFrom, auditTo],
+  )
+  const previewSnap = restorePreviewId ? getSnap(restorePreviewId) : null
+  const previewInfo = previewSnap ? previewSnapshot(previewSnap) : null
 
   const admin = state.user?.role === 'admin'
   const canWrite = can(state.user?.role, 'settingsWrite')
@@ -83,9 +131,10 @@ export default function Settings() {
         {canWrite && <button className="btn gold" onClick={() => saveHotel()}>{t(lang, 'save')}</button>}
       </div>
 
-      <div className="tabs" style={{ marginBottom: 14 }}>
+      <div className="tabs underline-tabs" style={{ marginBottom: 14 }}>
         <button type="button" className={tab === 'hotel' ? 'on' : ''} onClick={() => setTab('hotel')}>{t(lang, 'hotel')}</button>
         <button type="button" className={tab === 'prices' ? 'on' : ''} onClick={() => setTab('prices')}>{t(lang, 'tabPrices')}</button>
+        <button type="button" className={tab === 'channels' ? 'on' : ''} onClick={() => setTab('channels')}>{t(lang, 'tabChannelsSatim')}</button>
         {admin && <button type="button" className={tab === 'team' ? 'on' : ''} onClick={() => setTab('team')}>{t(lang, 'users')}</button>}
       </div>
 
@@ -104,12 +153,20 @@ export default function Settings() {
             </Field>
           </div>
           <Field label={t(lang, 'newPassword')}>
-            <input className="input" value={mePass} onChange={(e) => setMePass(e.target.value)} />
+            <input className="input" type="password" value={mePass} onChange={(e) => setMePass(e.target.value)} />
           </Field>
           <button
             type="button"
             className="btn gold sm"
-            onClick={() => api.patchMe({ name: meName, username: meUser, password: mePass })}
+            onClick={() => {
+              const cleanName = String(meName || '').trim() || state.user?.name || ''
+              const cleanUser = String(meUser || '').trim() || state.user?.username || ''
+              const cleanPass = String(mePass ?? '').trim() || state.user?.password || ''
+              api.patchMe({ name: cleanName, username: cleanUser, password: cleanPass })
+              setUsers((prev) => prev.map((u) => (
+                u.id === state.user?.id ? { ...u, name: cleanName, username: cleanUser, password: cleanPass } : u
+              )))
+            }}
           >
             {t(lang, 'save')}
           </button>
@@ -192,6 +249,18 @@ export default function Settings() {
               <Field label={t(lang, 'phone')}><input className="input" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} /></Field>
               <Field label={t(lang, 'email')}><input className="input" value={s.email} onChange={(e) => setS({ ...s, email: e.target.value })} /></Field>
             </div>
+            <div style={{ marginTop: 6, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 2 }}>{t(lang, 'hotelFiscalTitle')}</div>
+              <p className="tiny muted" style={{ marginBottom: 8 }}>{t(lang, 'hotelFiscalHint')}</p>
+              <div className="fields two">
+                <Field label={t(lang, 'hotelRc')}><input className="input" placeholder="16/00-0123456B00" value={s.rc || ''} onChange={(e) => setS({ ...s, rc: e.target.value })} /></Field>
+                <Field label={t(lang, 'hotelNif')}><input className="input" placeholder="000116001234567" value={s.nif || ''} onChange={(e) => setS({ ...s, nif: e.target.value })} /></Field>
+              </div>
+              <div className="fields two" style={{ marginTop: 8 }}>
+                <Field label={t(lang, 'hotelNis')}><input className="input" placeholder="000116001234567" value={s.nis || ''} onChange={(e) => setS({ ...s, nis: e.target.value })} /></Field>
+                <Field label={t(lang, 'hotelAi')}><input className="input" placeholder="16010123456" value={s.ai || ''} onChange={(e) => setS({ ...s, ai: e.target.value })} /></Field>
+              </div>
+            </div>
             <div className="fields two">
               <Field label={t(lang, 'checkInTime')}><input className="input" value={s.checkInTime} onChange={(e) => setS({ ...s, checkInTime: e.target.value })} /></Field>
               <Field label={t(lang, 'checkOutTime')}><input className="input" value={s.checkOutTime} onChange={(e) => setS({ ...s, checkOutTime: e.target.value })} /></Field>
@@ -208,11 +277,32 @@ export default function Settings() {
                 <input className="input" type="number" min="1" max="80" value={s.tableCount || 12} onChange={(e) => setS({ ...s, tableCount: Number(e.target.value) || 12 })} />
               </Field>
             </div>
+            <Field label={t(lang, 'autoLockLabel')}>
+              <select
+                className="select"
+                value={Number(s.autoLockMin) || 0}
+                onChange={(e) => setS({ ...s, autoLockMin: Number(e.target.value) || 0 })}
+              >
+                <option value={0}>{t(lang, 'autoLockOff')}</option>
+                {[5, 15, 30, 60].map((m) => (
+                  <option key={m} value={m}>{t(lang, 'autoLockMin', { n: m })}</option>
+                ))}
+              </select>
+            </Field>
           </div>
         </div>
 
         <div className="card">
-          <div className="card-h">{t(lang, 'backup')}</div>
+          <div className="card-h">
+            <span>{t(lang, 'backup')}</span>
+            <span className={`pill ${bHealth.level === 'ok' ? 'good' : bHealth.level === 'warn' ? 'warn' : 'bad'}`}>
+              {bHealth.level === 'ok'
+                ? t(lang, 'backupHealthOk', { h: bHealth.ageHours })
+                : bHealth.level === 'warn'
+                  ? t(lang, 'backupHealthWarn', { h: bHealth.ageHours })
+                  : t(lang, 'backupHealthCritical')}
+            </span>
+          </div>
           <div className="card-b">
             <p>{t(lang, 'aboutText')}</p>
             <p style={{ marginTop: 8 }}>{t(lang, 'diskSaved')}</p>
@@ -252,7 +342,7 @@ export default function Settings() {
               {t(lang, 'lastBackup', { t: state.lastBackupAt ? formatTime(state.lastBackupAt, lang) : t(lang, 'never') })}
             </p>
 
-            <div className="row" style={{ marginTop: 16 }}>
+            <div className="row" style={{ marginTop: 16, flexWrap: 'wrap' }}>
               <button className="btn gold" onClick={() => { api.exportData(); api.toast(t(lang, 'backupOk')) }}>
                 <Icon name="download" size={16} /> {t(lang, 'backupNow')}
               </button>
@@ -264,6 +354,16 @@ export default function Settings() {
               </button>
               <button className="btn ghost" onClick={() => fileRef.current?.click()}>
                 <Icon name="upload" size={16} /> {t(lang, 'importData')}
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  downloadJson(`helys-diagnostic-${todayISO()}.json`, buildDiagnosticReport(state))
+                  api.toast(t(lang, 'diagExportOk'))
+                }}
+              >
+                {t(lang, 'diagExportBtn')}
               </button>
               <input ref={fileRef} type="file" accept="application/json" hidden onChange={onImport} />
             </div>
@@ -278,16 +378,14 @@ export default function Settings() {
                   </div>
                   <button
                     className="btn sm ghost"
-                    onClick={() => {
-                      if (!confirm(t(lang, 'restoreSnapConfirm'))) return
-                      api.restoreSnap(snap.id)
-                    }}
+                    onClick={() => setRestorePreviewId(snap.id)}
                   >
                     {t(lang, 'restoreSnap')}
                   </button>
                 </div>
               ))}
             </div>
+            <EncryptedBackupControls lang={lang} />
             {admin && (
               <div style={{ marginTop: 18 }}>
                 <div className="tiny" style={{ color: 'var(--bad)', marginBottom: 8 }}>{t(lang, 'dangerZone')}</div>
@@ -307,6 +405,60 @@ export default function Settings() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      </div>
+
+      <LocalHealthCard lang={lang} />
+      <CsvImportCard lang={lang} />
+
+      <div className="grid-2" style={{ marginTop: 12 }}>
+        <div className="card">
+          <div className="card-h">{t(lang, 'trainingTitle')}</div>
+          <div className="card-b fields">
+            <p className="tiny muted">{t(lang, 'trainingHint')}</p>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {!state.trainingMode ? (
+                <button type="button" className="btn gold" onClick={() => api.enterTraining()}>
+                  {t(lang, 'trainingEnter')}
+                </button>
+              ) : (
+                <button type="button" className="btn danger" onClick={() => api.exitTraining()}>
+                  {t(lang, 'trainingExit')}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-h">{t(lang, 'mobileOpsTitle')}</div>
+          <div className="card-b fields">
+            <p className="tiny muted">{t(lang, 'mobileOpsHint')}</p>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <span className="pill good">{t(lang, 'connLocalOk')}</span>
+              <span className={`pill ${onlineNet ? 'info' : 'warn'}`}>
+                {onlineNet ? t(lang, 'connNetOnline') : t(lang, 'connNetOffline')}
+              </span>
+              {s.syncMode === 'hub' && <span className="pill gold">{t(lang, 'connHubMode')}</span>}
+              {s.syncMode === 'client' && <span className="pill info">{t(lang, 'connClientMode')}</span>}
+              {(state.pendingSyncCount || 0) > 0 && (
+                <span className="pill bad">{t(lang, 'connOfflineQueue', { n: state.pendingSyncCount })}</span>
+              )}
+            </div>
+            <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn gold sm"
+                onClick={() => {
+                  const u = new URL(window.location.href)
+                  u.searchParams.set('mobile', 'ops')
+                  window.location.href = u.toString()
+                }}
+              >
+                {t(lang, 'mobileOpsOpen')}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -403,63 +555,90 @@ export default function Settings() {
               onChange={(e) => setS({
                 ...s,
                 stampDutyEnabled: e.target.checked,
-                stampDutyRate: e.target.checked ? (Number(s.stampDutyRate) || 1) : (s.stampDutyRate || 0),
+                stampDutyMode: s.stampDutyMode || ((Number(s.stampDutyRate) > 0 || Number(s.stampDutyAmount) > 0) ? 'custom' : 'dz2026'),
               })}
             />
             {t(lang, 'applyStampDuty')}
           </label>
           <p className="tiny muted">{t(lang, 'stampDutyHintSet')}</p>
-          {s.stampDutyEnabled === true && (
-            <>
-              <div className="fields two">
-                <Field label={t(lang, 'stampDutyRate')}>
-                  <input
-                    className="input"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    value={s.stampDutyRate ?? ''}
-                    onChange={(e) => setS({ ...s, stampDutyRate: e.target.value === '' ? 0 : Number(e.target.value) })}
-                    placeholder="1"
-                  />
-                </Field>
-                <Field label={t(lang, 'stampDutyAmount')}>
-                  <input
-                    className="input"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={s.stampDutyAmount ?? ''}
-                    onChange={(e) => setS({ ...s, stampDutyAmount: e.target.value === '' ? 0 : Number(e.target.value) })}
-                    placeholder="0"
-                  />
-                </Field>
-              </div>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                {[0, 1, 2].map((n) => (
+          {s.stampDutyEnabled === true && (() => {
+            const stampMode = s.stampDutyMode === 'custom'
+              ? 'custom'
+              : (s.stampDutyMode === 'dz2026' ? 'dz2026' : ((Number(s.stampDutyRate) > 0 || Number(s.stampDutyAmount) > 0) ? 'custom' : 'dz2026'))
+            return (
+              <>
+                <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
                   <button
-                    key={`p${n}`}
                     type="button"
-                    className={`btn sm ${Number(s.stampDutyRate) === n ? 'gold' : 'ghost'}`}
-                    onClick={() => setS({ ...s, stampDutyRate: n })}
+                    className={`btn sm ${stampMode === 'dz2026' ? 'gold' : 'ghost'}`}
+                    onClick={() => setS({ ...s, stampDutyMode: 'dz2026' })}
                   >
-                    {n} %
+                    {t(lang, 'stampDutyModeDz2026')}
                   </button>
-                ))}
-                {[0, 50, 100, 200].map((n) => (
                   <button
-                    key={`a${n}`}
                     type="button"
-                    className={`btn sm ${Number(s.stampDutyAmount) === n ? 'gold' : 'ghost'}`}
-                    onClick={() => setS({ ...s, stampDutyAmount: n })}
+                    className={`btn sm ${stampMode === 'custom' ? 'gold' : 'ghost'}`}
+                    onClick={() => setS({ ...s, stampDutyMode: 'custom', stampDutyRate: Number(s.stampDutyRate) || 1 })}
                   >
-                    {n} DA
+                    {t(lang, 'stampDutyModeCustom')}
                   </button>
-                ))}
-              </div>
-            </>
-          )}
+                </div>
+                {stampMode === 'dz2026' ? (
+                  <p className="tiny muted" style={{ marginTop: 6 }}>{t(lang, 'stampDutyDz2026Hint')}</p>
+                ) : (
+                  <>
+                    <div className="fields two" style={{ marginTop: 8 }}>
+                      <Field label={t(lang, 'stampDutyRate')}>
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          value={s.stampDutyRate ?? ''}
+                          onChange={(e) => setS({ ...s, stampDutyMode: 'custom', stampDutyRate: e.target.value === '' ? 0 : Number(e.target.value) })}
+                          placeholder="1"
+                        />
+                      </Field>
+                      <Field label={t(lang, 'stampDutyAmount')}>
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={s.stampDutyAmount ?? ''}
+                          onChange={(e) => setS({ ...s, stampDutyMode: 'custom', stampDutyAmount: e.target.value === '' ? 0 : Number(e.target.value) })}
+                          placeholder="0"
+                        />
+                      </Field>
+                    </div>
+                    <div className="row" style={{ flexWrap: 'wrap' }}>
+                      {[0, 1, 2].map((n) => (
+                        <button
+                          key={`p${n}`}
+                          type="button"
+                          className={`btn sm ${Number(s.stampDutyRate) === n ? 'gold' : 'ghost'}`}
+                          onClick={() => setS({ ...s, stampDutyMode: 'custom', stampDutyRate: n })}
+                        >
+                          {n} %
+                        </button>
+                      ))}
+                      {[0, 50, 100, 200].map((n) => (
+                        <button
+                          key={`a${n}`}
+                          type="button"
+                          className={`btn sm ${Number(s.stampDutyAmount) === n ? 'gold' : 'ghost'}`}
+                          onClick={() => setS({ ...s, stampDutyMode: 'custom', stampDutyAmount: n })}
+                        >
+                          {n} DA
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            )
+          })()}
         </div>
       </div>
 
@@ -503,6 +682,8 @@ export default function Settings() {
           </tbody>
         </table>
       </div>
+
+      <SeasonalRatesCard lang={lang} />
 
       <div className="card" style={{ marginTop: 12 }}>
         <div className="card-h">{t(lang, 'roomPrices')}</div>
@@ -668,6 +849,13 @@ export default function Settings() {
       </div>
       )}
 
+      {tab === 'channels' && (
+        <div>
+          <ChannelManagerPanel />
+          <SatimGatewayPanel />
+        </div>
+      )}
+
       {tab === 'team' && admin && (
         <>
         <div className="card" style={{ marginTop: 12 }}>
@@ -693,7 +881,7 @@ export default function Settings() {
                 <tr key={u.id}>
                   <td><input className="input" value={u.name} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></td>
                   <td><input className="input" value={u.username} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, username: e.target.value } : x))} /></td>
-                  <td><input className="input" value={u.password} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, password: e.target.value } : x))} /></td>
+                  <td><input className="input" type="password" value={u.password} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, password: e.target.value } : x))} /></td>
                   <td>
                     <select className="select" value={u.role} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, role: e.target.value } : x))}>
                       <option value="admin">{t(lang, 'roleAdmin')}</option>
@@ -771,7 +959,49 @@ export default function Settings() {
       </div>
 
       <div className="card" style={{ marginTop: 12 }}>
-        <div className="card-h">{t(lang, 'auditLog')} · {(state.audit || []).length}</div>
+        <div className="card-h">
+          <span>{t(lang, 'auditLog')} · {filteredAudit.length} / {(state.audit || []).length}</span>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => {
+              const head = [t(lang, 'date'), t(lang, 'users'), t(lang, 'action'), t(lang, 'desc')].map(csvCell).join(';')
+              const rows = filteredAudit.map((a) => [
+                formatTime(a.at, lang),
+                a.userName || '',
+                t(lang, `audit_${a.action}`) === `audit_${a.action}` ? a.action : t(lang, `audit_${a.action}`),
+                a.detail || '',
+              ].map(csvCell).join(';'))
+              downloadText(`helys-audit-${todayISO()}.csv`, `\uFEFF${head}\n${rows.join('\n')}`, 'text/csv;charset=utf-8')
+              api.toast(t(lang, 'excelOk'))
+            }}
+          >
+            {t(lang, 'auditExportCsv')}
+          </button>
+        </div>
+        <div className="card-b" style={{ paddingBottom: 0 }}>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 180 }}
+              placeholder={t(lang, 'auditSearchPh')}
+              value={auditQ}
+              onChange={(e) => setAuditQ(e.target.value)}
+            />
+            <select className="select" style={{ width: 170 }} value={auditUser} onChange={(e) => setAuditUser(e.target.value)}>
+              <option value="">{t(lang, 'auditAllUsers')}</option>
+              {auditUsers.map((u) => <option key={u} value={u}>{u}</option>)}
+            </select>
+            <select className="select" style={{ width: 170 }} value={auditAction} onChange={(e) => setAuditAction(e.target.value)}>
+              <option value="">{t(lang, 'auditAllActions')}</option>
+              {auditActions.map((ac) => (
+                <option key={ac} value={ac}>{t(lang, `audit_${ac}`) === `audit_${ac}` ? ac : t(lang, `audit_${ac}`)}</option>
+              ))}
+            </select>
+            <input className="input" type="date" style={{ width: 145 }} value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} />
+            <input className="input" type="date" style={{ width: 145 }} value={auditTo} onChange={(e) => setAuditTo(e.target.value)} />
+          </div>
+        </div>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -783,10 +1013,10 @@ export default function Settings() {
               </tr>
             </thead>
             <tbody>
-              {(state.audit || []).length === 0 && (
+              {filteredAudit.length === 0 && (
                 <tr><td colSpan={4} className="muted">{t(lang, 'auditEmpty')}</td></tr>
               )}
-              {(state.audit || []).slice(0, 80).map((a) => (
+              {filteredAudit.slice(0, 120).map((a) => (
                 <tr key={a.id}>
                   <td className="num">{formatTime(a.at, lang)}</td>
                   <td>{a.userName || '—'}</td>
@@ -799,6 +1029,41 @@ export default function Settings() {
         </div>
       </div>
         </>
+      )}
+
+      {previewInfo && (
+        <Modal
+          title={t(lang, 'restorePreviewTitle')}
+          onClose={() => setRestorePreviewId('')}
+          footer={(
+            <>
+              <button className="btn ghost" onClick={() => setRestorePreviewId('')}>{t(lang, 'close')}</button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  api.restoreSnap(restorePreviewId)
+                  setRestorePreviewId('')
+                }}
+              >
+                {t(lang, 'restorePreviewConfirm')}
+              </button>
+            </>
+          )}
+        >
+          <p className="tiny muted" style={{ marginBottom: 12 }}>{t(lang, 'restorePreviewWarn')}</p>
+          <div className="folio-box">
+            <div className="folio-line"><span>{t(lang, 'hotel')}</span><b>{previewInfo.hotelName || '—'}</b></div>
+            <div className="folio-line"><span>{t(lang, 'date')}</span><span className="num">{previewInfo.at ? formatTime(previewInfo.at, lang) : '—'}</span></div>
+            <div className="folio-line"><span>{t(lang, 'navRooms')}</span><span className="num">{previewInfo.rooms}</span></div>
+            <div className="folio-line"><span>{t(lang, 'navGuests')}</span><span className="num">{previewInfo.guests}</span></div>
+            <div className="folio-line"><span>{t(lang, 'navReservations')}</span><span className="num">{previewInfo.reservations}</span></div>
+            <div className="folio-line"><span>{t(lang, 'complaintsTitle')}</span><span className="num">{previewInfo.complaints}</span></div>
+            <div className="folio-line"><span>{t(lang, 'companiesTab')}</span><span className="num">{previewInfo.companies}</span></div>
+            {previewInfo.latestDate && (
+              <div className="folio-line"><span>{t(lang, 'stay')}</span><span className="num">{previewInfo.latestDate}</span></div>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   )
@@ -899,6 +1164,13 @@ function OnlineCard() {
                     >
                       {t(lang, 'icalFile')}
                     </button>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      onClick={() => downloadRoomIcal(room, state.reservations, state.settings)}
+                    >
+                      Export .ics
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -918,16 +1190,97 @@ function OnlineCard() {
             importText(icsRoom, text)
           }}
         />
+        <OtaReconciliationPanel lang={lang} />
       </div>
     </div>
   )
 }
 
-function SyncCard({ s, setS, saveHotel }) {
+const V2_TXT = {
+  fr: {
+    title: 'Hub LAN SQLite V2 (Multi-postes temps réel)',
+    hint: 'Connectez plusieurs postes (réception, direction, restaurant) sur le réseau local via le serveur SQLite V2 (npm run hub). Fonctionne directement dans le navigateur avec bascule hors-ligne automatique.',
+    url: 'Adresse du Hub V2',
+    user: 'Identifiant Hub',
+    pass: 'Mot de passe Hub',
+    test: 'Tester le Hub',
+    connect: 'Connecter au Hub V2',
+    bootstrap: 'Initialiser ce Hub V2',
+    pull: 'Synchroniser maintenant',
+    migrate: 'Migrer vers SQLite V2',
+    disconnect: 'Déconnecter',
+    statusOn: 'Connecté au Hub V2',
+    statusOff: 'Mode local (non connecté au Hub V2)',
+    needInit: 'Hub détecté mais vide — choisissez un mot de passe (6+ car.) puis cliquez sur Initialiser.',
+    reachable: 'Hub joignable',
+    unreachable: 'Hub injoignable à cette adresse (lancez npm run hub sur le PC serveur).',
+    badCreds: 'Identifiant ou mot de passe refusé par le Hub V2.',
+    passShort: 'Mot de passe requis (6 caractères minimum pour initialiser).',
+    connectedOk: 'Connecté au Hub V2 — synchronisation temps réel active.',
+    syncedOk: 'Synchronisation effectuée.',
+    migratedOk: 'Données migrées dans SQLite V2',
+  },
+  en: {
+    title: 'V2 SQLite LAN Hub (Real-Time Multi-Desk)',
+    hint: 'Connect multiple workstations (front desk, admin, restaurant) over your local network via the V2 SQLite server (npm run hub). Works directly in the browser with automatic offline fallback.',
+    url: 'V2 Hub URL',
+    user: 'Hub Username',
+    pass: 'Hub Password',
+    test: 'Test Hub',
+    connect: 'Connect to V2 Hub',
+    bootstrap: 'Initialize this V2 Hub',
+    pull: 'Sync Now',
+    migrate: 'Migrate to V2 SQLite',
+    disconnect: 'Disconnect',
+    statusOn: 'Connected to V2 Hub',
+    statusOff: 'Local mode (not connected to V2 Hub)',
+    needInit: 'Hub reachable but uninitialized — enter a password (6+ chars) and click Initialize.',
+    reachable: 'Hub reachable',
+    unreachable: 'Hub unreachable at this address (start npm run hub on the server PC).',
+    badCreds: 'Username or password rejected by the V2 Hub.',
+    passShort: 'Password required (at least 6 characters to initialize).',
+    connectedOk: 'Connected to V2 Hub — live real-time sync active.',
+    syncedOk: 'Synced with V2 Hub.',
+    migratedOk: 'Hotel data migrated to V2 SQLite',
+  },
+  ar: {
+    title: 'خادم الشبكة المحلية SQLite V2 (متعدد الأجهزة)',
+    hint: 'اربط عدة أجهزة (الاستقبال، الإدارة، المطعم) عبر الشبكة المحلية باستخدام خادم SQLite V2 مع حفظ تلقائي عند انقطاع الاتصال.',
+    url: 'عنوان خادم V2',
+    user: 'اسم المستخدم',
+    pass: 'كلمة المرور',
+    test: 'اختبار الاتصال',
+    connect: 'اتصال بالخادم V2',
+    bootstrap: 'تهيئة الخادم V2',
+    pull: 'مزامنة الآن',
+    migrate: 'ترحيل إلى SQLite V2',
+    disconnect: 'قطع الاتصال',
+    statusOn: 'متصل بالخادم V2',
+    statusOff: 'الوضع المحلي (غير متصل بالخادم V2)',
+    needInit: 'الخادم متصل لكنه فارغ — أدخل كلمة مرور (6 أحرف+) ثم اضغط تهيئة.',
+    reachable: 'الخادم متاح',
+    unreachable: 'تعذر الوصول إلى الخادم على هذا العنوان.',
+    badCreds: 'اسم المستخدم أو كلمة المرور غير صحيحة.',
+    passShort: 'كلمة المرور مطلوبة (6 أحرف على الأقل للتهيئة).',
+    connectedOk: 'تم الاتصال بالخادم V2 — المزامنة الفورية مفعلة.',
+    syncedOk: 'تمت المزامنة بنجاح.',
+    migratedOk: 'تم ترحيل البيانات إلى SQLite V2',
+  },
+}
+
+function SyncCard({ s, setS }) {
   const api = useStore()
   const lang = api.state.lang
+  const v2 = api.v2Hub
+  const txt = V2_TXT[lang] || V2_TXT.fr
   const [ips, setIps] = useState([])
   const [msg, setMsg] = useState('')
+  const [hubUrl, setHubUrl] = useState(v2?.url || 'http://127.0.0.1:17432')
+  const [hubUser, setHubUser] = useState(v2?.username || 'admin')
+  const [hubPass, setHubPass] = useState('')
+  const [hubProbe, setHubProbe] = useState(null)
+  const [hubMsg, setHubMsg] = useState('')
+  const [hubBusy, setHubBusy] = useState(false)
   const desktop = hasSync()
 
   useEffect(() => {
@@ -935,6 +1288,78 @@ function SyncCard({ s, setS, saveHotel }) {
     syncIps().then((list) => setIps(Array.isArray(list) ? list : []))
     return undefined
   }, [desktop])
+
+  async function testV2() {
+    setHubBusy(true)
+    setHubMsg('')
+    const r = await api.v2TestHealth(hubUrl)
+    setHubBusy(false)
+    if (!r.ok) {
+      setHubProbe(null)
+      setHubMsg(txt.unreachable)
+      return
+    }
+    setHubProbe(r)
+    setHubMsg(
+      r.initialized
+        ? `${txt.reachable} · ${r.hotelName || 'HELYS V2'} (v${r.version || '2.0'})`
+        : txt.needInit,
+    )
+  }
+
+  async function connectV2() {
+    if (!hubPass) {
+      setHubMsg(txt.badCreds)
+      return
+    }
+    setHubBusy(true)
+    setHubMsg('')
+    const r = await api.v2Connect({ url: hubUrl, username: hubUser, password: hubPass })
+    setHubBusy(false)
+    if (!r.ok) {
+      setHubMsg(r.error === 'NETWORK_ERROR' ? txt.unreachable : txt.badCreds)
+      return
+    }
+    setHubPass('')
+    setHubMsg(txt.connectedOk)
+  }
+
+  async function bootstrapV2() {
+    if (hubPass.length < 6) {
+      setHubMsg(txt.passShort)
+      return
+    }
+    setHubBusy(true)
+    setHubMsg('')
+    const r = await api.v2BootstrapAndConnect({ url: hubUrl, adminUsername: hubUser || 'admin', adminPassword: hubPass })
+    setHubBusy(false)
+    if (!r.ok) {
+      setHubMsg(r.message || txt.unreachable)
+      return
+    }
+    setHubPass('')
+    setHubProbe({ ok: true, initialized: true })
+    setHubMsg(txt.connectedOk)
+  }
+
+  async function pullV2() {
+    setHubBusy(true)
+    const r = await api.v2PullNow()
+    setHubBusy(false)
+    setHubMsg(r.ok ? `${txt.syncedOk} (v${r.version})` : txt.unreachable)
+  }
+
+  async function migrateV2() {
+    setHubBusy(true)
+    const r = await api.v2MigrateNow()
+    setHubBusy(false)
+    if (r.ok) {
+      const sum = r.summary
+      setHubMsg(`${txt.migratedOk}${sum ? ` (${sum.rooms} ch · ${sum.guests} cl · ${sum.reservations} rés)` : ''}`)
+    } else {
+      setHubMsg(r.message || r.error || txt.unreachable)
+    }
+  }
 
   function apply(next) {
     setS(next)
@@ -981,33 +1406,98 @@ function SyncCard({ s, setS, saveHotel }) {
   }
 
   return (
-    <div className="card" style={{ marginTop: 12 }}>
-      <div className="card-h">{t(lang, 'syncCard')}</div>
-      <div className="card-b fields">
-        <p className="tiny muted">{t(lang, 'syncHint')}</p>
-        <p className="tiny muted">{t(lang, 'syncPerHotel')}</p>
-        {!desktop && <p className="tiny muted">{t(lang, 'syncNeedDesktop')}</p>}
-        <div className="fields two">
-          <Field label={t(lang, 'syncCodeHotel')}>
-            <input className="input num" value={s.syncCode || ''} onChange={(e) => setS({ ...s, syncCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} />
-          </Field>
-          <Field label={t(lang, 'syncHost')}>
-            <input className="input num" placeholder="192.168.1.10" value={s.syncHost || ''} onChange={(e) => setS({ ...s, syncHost: e.target.value.trim() })} />
-          </Field>
+    <>
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="card-h">
+          <span>{txt.title}</span>
+          <span className={`pill ${v2?.connected ? (v2.online ? 'good' : 'warn') : ''}`}>
+            {v2?.connected ? `${txt.statusOn}${v2.version ? ` · v${v2.version}` : ''}` : txt.statusOff}
+          </span>
         </div>
-        {ips.length > 0 && (
-          <p className="tiny num">{t(lang, 'syncThisPc')}: {ips.join(' · ')}</p>
-        )}
-        <div className="row" style={{ marginTop: 8 }}>
-          <button type="button" className="btn gold sm" disabled={!desktop} onClick={becomeHub}>{t(lang, 'syncAsHub')}</button>
-          <button type="button" className="btn ghost sm" disabled={!desktop} onClick={becomeClient}>{t(lang, 'syncAsClient')}</button>
-          <button type="button" className="btn ghost sm" onClick={newCode}>{t(lang, 'syncNewCode')}</button>
-          {s.syncMode && <button type="button" className="btn ghost sm" onClick={stopSync}>{t(lang, 'syncStop')}</button>}
+        <div className="card-b fields">
+          <p className="tiny muted">{txt.hint}</p>
+          {!v2?.connected ? (
+            <>
+              <div className="fields three">
+                <Field label={txt.url}>
+                  <input
+                    className="input num"
+                    placeholder="http://192.168.1.10:17432"
+                    value={hubUrl}
+                    onChange={(e) => setHubUrl(e.target.value)}
+                  />
+                </Field>
+                <Field label={txt.user}>
+                  <input
+                    className="input"
+                    value={hubUser}
+                    onChange={(e) => setHubUser(e.target.value)}
+                  />
+                </Field>
+                <Field label={txt.pass}>
+                  <input
+                    className="input"
+                    type="password"
+                    autoComplete="current-password"
+                    value={hubPass}
+                    onChange={(e) => setHubPass(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button type="button" className="btn ghost sm" disabled={hubBusy} onClick={testV2}>{txt.test}</button>
+                <button type="button" className="btn gold sm" disabled={hubBusy} onClick={connectV2}>{txt.connect}</button>
+                {hubProbe && !hubProbe.initialized && (
+                  <button type="button" className="btn ghost sm" disabled={hubBusy} onClick={bootstrapV2}>{txt.bootstrap}</button>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="tiny">
+                <b className="num">{v2.url}</b> · {v2.user?.username} ({v2.user?.role})
+              </div>
+              <div className="row">
+                <button type="button" className="btn ghost sm" disabled={hubBusy} onClick={pullV2}>{txt.pull}</button>
+                {v2.user?.role === 'admin' && (
+                  <button type="button" className="btn ghost sm" disabled={hubBusy} onClick={migrateV2}>{txt.migrate}</button>
+                )}
+                <button type="button" className="btn ghost sm" disabled={hubBusy} onClick={() => api.v2Disconnect()}>{txt.disconnect}</button>
+              </div>
+            </div>
+          )}
+          {hubMsg && <p className="tiny" style={{ marginTop: 6 }}>{hubMsg}</p>}
         </div>
-        {s.syncMode === 'hub' && <p className="tiny" style={{ marginTop: 8 }}>{t(lang, 'syncHubOn')} · {t(lang, 'syncPort')} 17432</p>}
-        {s.syncMode === 'client' && <p className="tiny" style={{ marginTop: 8 }}>{t(lang, 'syncClientOn')}</p>}
-        {msg && <p className="tiny" style={{ marginTop: 6 }}>{msg}</p>}
       </div>
-    </div>
+
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="card-h">{t(lang, 'syncCard')}</div>
+        <div className="card-b fields">
+          <p className="tiny muted">{t(lang, 'syncHint')}</p>
+          <p className="tiny muted">{t(lang, 'syncPerHotel')}</p>
+          {!desktop && <p className="tiny muted">{t(lang, 'syncNeedDesktop')}</p>}
+          <div className="fields two">
+            <Field label={t(lang, 'syncCodeHotel')}>
+              <input className="input num" value={s.syncCode || ''} onChange={(e) => setS({ ...s, syncCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} />
+            </Field>
+            <Field label={t(lang, 'syncHost')}>
+              <input className="input num" placeholder="192.168.1.10" value={s.syncHost || ''} onChange={(e) => setS({ ...s, syncHost: e.target.value.trim() })} />
+            </Field>
+          </div>
+          {ips.length > 0 && (
+            <p className="tiny num">{t(lang, 'syncThisPc')}: {ips.join(' · ')}</p>
+          )}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button type="button" className="btn gold sm" disabled={!desktop} onClick={becomeHub}>{t(lang, 'syncAsHub')}</button>
+            <button type="button" className="btn ghost sm" disabled={!desktop} onClick={becomeClient}>{t(lang, 'syncAsClient')}</button>
+            <button type="button" className="btn ghost sm" onClick={newCode}>{t(lang, 'syncNewCode')}</button>
+            {s.syncMode && <button type="button" className="btn ghost sm" onClick={stopSync}>{t(lang, 'syncStop')}</button>}
+          </div>
+          {s.syncMode === 'hub' && <p className="tiny" style={{ marginTop: 8 }}>{t(lang, 'syncHubOn')} · {t(lang, 'syncPort')} 17432</p>}
+          {s.syncMode === 'client' && <p className="tiny" style={{ marginTop: 8 }}>{t(lang, 'syncClientOn')}</p>}
+          {msg && <p className="tiny" style={{ marginTop: 6 }}>{msg}</p>}
+        </div>
+      </div>
+    </>
   )
 }

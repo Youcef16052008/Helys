@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maquette 3 — HELYS Touch (Style Stayntouch Tablette & Lobby)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F4F5F7;
+      --surface: #FFFFFF;
+      --ink: #18181B;
+      --muted: #52525B;
+      --line: #E4E4E7;
+      --accent: #B45309;
+      --accent-hover: #92400E;
+      --accent-soft: #FEF3C7;
+      --green: #15803D;
+      --green-bg: #F0FDF4;
+      --blue: #1D4ED8;
+      --blue-bg: #EFF6FF;
+      --red: #B91C1C;
+      --red-bg: #FEF2F2;
+      --font-display: 'Outfit', sans-serif;
+      --font-body: 'DM Sans', sans-serif;
+      --font-mono: 'IBM Plex Mono', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Clean 3-zone top bar for tablet / desktop */
+    .topbar {
+      height: 68px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 28px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+    .mode-nav { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 10px; }
+    .mode-btn {
+      min-height: 44px;
+      padding: 0 18px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 14px;
+      white-space: nowrap;
+      transition: background 150ms, color 150ms;
+    }
+    .mode-btn.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .cta-btn {
+      min-height: 44px;
+      padding: 0 20px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .cta-btn:hover { background: var(--accent-hover); }
+
+    .container { max-width: 1380px; margin: 0 auto; padding: 24px 28px 40px; display: flex; flex-direction: column; gap: 24px; }
+
+    /* Large touch-friendly KPI summary bar */
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .sum-cell { padding: 18px 22px; border-right: 1px solid var(--line); }
+    .sum-cell:last-child { border-right: none; }
+    .sum-k { font-size: 13px; color: var(--muted); }
+    .sum-v { font-family: var(--font-display); font-size: 28px; font-weight: 700; margin-top: 2px; }
+    .sum-sub { font-size: 12px; color: var(--muted); }
+
+    /* Floor filter row */
+    .controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .floor-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .f-btn {
+      min-height: 44px;
+      padding: 0 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .f-btn.active { background: var(--ink); color: #FFFFFF; border-color: var(--ink); }
+
+    /* Room Rack Visual Grid */
+    .rack-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .room-tile {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 158px;
+      transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms;
+    }
+    .room-tile:hover { transform: translateY(-2px); border-color: #A1A1AA; }
+    .room-tile.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .rt-top { display: flex; justify-content: space-between; align-items: baseline; }
+    .rt-num { font-family: var(--font-display); font-size: 24px; font-weight: 700; }
+    .rt-state { font-size: 12px; font-weight: 700; }
+    .st-occ { color: var(--green); }
+    .st-arr { color: var(--blue); }
+    .st-free { color: var(--muted); }
+    .st-ooo { color: var(--red); }
+    .rt-guest { font-weight: 600; font-size: 15px; color: var(--ink); }
+    .rt-meta { font-size: 13px; color: var(--muted); margin-top: auto; display: flex; justify-content: space-between; padding-top: 10px; border-top: 1px solid #F4F4F5; }
+
+    /* Bottom Touch Action Sheet */
+    .sheet-bar {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr auto;
+      gap: 24px;
+      align-items: center;
+    }
+    .sheet-bar h2 { font-family: var(--font-display); font-size: 20px; font-weight: 700; }
+    .sheet-info { font-size: 14px; color: var(--muted); margin-top: 2px; }
+    .sheet-fin { display: flex; gap: 24px; }
+    .sheet-fin div span { display: block; font-size: 12px; color: var(--muted); }
+    .sheet-fin div strong { font-size: 17px; }
+    .sheet-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+    .t-btn {
+      min-height: 46px;
+      padding: 0 18px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      font-weight: 600;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .t-btn.primary { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+    .t-btn.primary:hover { background: var(--accent-hover); }
+    .t-btn:hover { background: var(--bg); }
+    .t-btn.primary:hover { background: var(--accent-hover); }
+
+    @media (max-width: 1080px) {
+      .rack-grid { grid-template-columns: repeat(2, 1fr); }
+      .sheet-bar { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .summary-strip { grid-template-columns: repeat(2, 1fr); }
+      .rack-grid { grid-template-columns: 1fr; }
+      .mode-nav { overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">HELYS Concierge</span>
+    <nav class="mode-nav" role="tablist" aria-label="Modes tactiles">
+      <button class="mode-btn active" type="button" data-mode="all">Plan des chambres</button>
+      <button class="mode-btn" type="button" data-mode="arrivals">Arrivées</button>
+      <button class="mode-btn" type="button" data-mode="housekeeping">Gouvernante</button>
+    </nav>
+    <button class="cta-btn" id="btn-next-arrival" type="button">Check-in express</button>
+  </header>
+
+  <main class="container">
+    <section class="summary-strip" aria-label="Indicateurs lobby">
+      <div class="sum-cell">
+        <div class="sum-k">Chambres occupées</div>
+        <div class="sum-v num" id="s-occ">4 / 8</div>
+        <div class="sum-sub">Taux d'occupation 50%</div>
+      </div>
+      <div class="sum-cell">
+        <div class="sum-k">Arrivées à accueillir</div>
+        <div class="sum-v num" id="s-arr">2</div>
+        <div class="sum-sub">Pièces prêtes en lobby</div>
+      </div>
+      <div class="sum-cell">
+        <div class="sum-k">Ménage en attente</div>
+        <div class="sum-v num" id="s-dirty">2</div>
+        <div class="sum-sub">1 touche pour valider propre</div>
+      </div>
+      <div class="sum-cell">
+        <div class="sum-k">Solde à encaisser</div>
+        <div class="sum-v num" id="s-due">61 250 DA</div>
+        <div class="sum-sub">Timbre espèces calculé auto</div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="floor-tabs" role="tablist" aria-label="Étages">
+        <button class="f-btn active" type="button" data-fl="all">Tous les étages</button>
+        <button class="f-btn" type="button" data-fl="1">1er Étage</button>
+        <button class="f-btn" type="button" data-fl="2">2e Étage</button>
+        <button class="f-btn" type="button" data-fl="3">Suites</button>
+      </div>
+      <span style="font-size:13px;color:var(--muted)">Touchez une chambre pour afficher ses actions rapides ci-dessous</span>
+    </section>
+
+    <section class="rack-grid" id="rack-grid" aria-label="Grille tactile des chambres"></section>
+
+    <section class="sheet-bar" id="detail-bar" aria-label="Actions rapides de la chambre sélectionnée"></section>
+  </main>
+
+  <script>
+    const rooms = [
+      { id: '101', floor: '1', type: 'Standard Double', state: 'occupied', hk: 'Prête', guest: 'Karim Benali', nights: 3, due: 0, doc: 'CIN 10948271', method: 'TPE' },
+      { id: '102', floor: '1', type: 'Standard Twin', state: 'arrival', hk: 'Prête', guest: 'Claire Moreau', nights: 4, due: 32630, doc: 'PASS FR88421 · Police 24h', method: 'Espèces (1,5%)' },
+      { id: '103', floor: '1', type: 'Standard Double', state: 'vacant', hk: 'À nettoyer', guest: 'Libre', nights: 0, due: 0, doc: '—', method: '—' },
+      { id: '104', floor: '1', type: 'Standard Double', state: 'vacant', hk: 'Prête', guest: 'Libre', nights: 0, due: 0, doc: '—', method: '—' },
+      { id: '201', floor: '2', type: 'Supérieure Mer', state: 'occupied', hk: 'Prête', guest: 'Yasmine Mansouri', nights: 4, due: 25750, doc: 'CIN 11928374', method: 'Espèces (1,5%)' },
+      { id: '202', floor: '2', type: 'Supérieure Balcon', state: 'occupied', hk: 'À nettoyer', guest: 'M. Bouzid · Pro', nights: 2, due: 0, doc: 'CIN 09445512', method: 'Virement' },
+      { id: '203', floor: '2', type: 'Supérieure Double', state: 'arrival', hk: 'Prête', guest: 'Marco Bellini', nights: 3, due: 2870, doc: 'PASS IT44109 · Déclarée', method: 'Espèces' },
+      { id: '301', floor: '3', type: 'Suite Junior', state: 'occupied', hk: 'Prête', guest: 'Dr. Omar Cherif', nights: 2, due: 0, doc: 'CIN 08441920', method: 'TPE' },
+    ];
+
+    let mode = 'all';
+    let floor = 'all';
+    let selectedRoomId = '102';
+
+    function fmt(n) { return `${Math.round(n).toLocaleString('fr-FR')} DA`; }
+
+    function stateLabel(st) {
+      if (st === 'occupied') return { text: 'En séjour', cls: 'st-occ' };
+      if (st === 'arrival') return { text: 'Arrivée attendue', cls: 'st-arr' };
+      return { text: 'Disponible', cls: 'st-free' };
+    }
+
+    function render() {
+      const grid = document.getElementById('rack-grid');
+      grid.innerHTML = '';
+
+      const list = rooms.filter((r) => {
+        if (floor !== 'all' && r.floor !== floor) return false;
+        if (mode === 'arrivals') return r.state === 'arrival';
+        if (mode === 'housekeeping') return r.hk !== 'Prête';
+        return true;
+      });
+
+      list.forEach((r) => {
+        const st = stateLabel(r.state);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `room-tile${r.id === selectedRoomId ? ' selected' : ''}`;
+        btn.innerHTML = `
+          <div class="rt-top">
+            <span class="rt-num num">${r.id}</span>
+            <span class="rt-state ${st.cls}">${st.text}</span>
+          </div>
+          <div class="rt-guest">${r.guest}</div>
+          <div style="font-size:13px;color:var(--muted)">${r.type}</div>
+          <div class="rt-meta">
+            <span style="color:${r.hk === 'Prête' ? 'var(--green)' : 'var(--accent)'};font-weight:600">${r.hk}</span>
+            <span class="num" style="font-weight:600">${r.due > 0 ? fmt(r.due) : (r.state === 'vacant' ? '—' : 'Soldé')}</span>
+          </div>
+        `;
+        btn.addEventListener('click', () => { selectedRoomId = r.id; render(); });
+        grid.appendChild(btn);
+      });
+
+      const cur = rooms.find((r) => r.id === selectedRoomId) || rooms[0];
+      const bar = document.getElementById('detail-bar');
+      bar.innerHTML = `
+        <div>
+          <h2>Chambre ${cur.id} · ${cur.guest}</h2>
+          <div class="sheet-info">${cur.type} · ${cur.doc} · Ménage : <strong>${cur.hk}</strong></div>
+        </div>
+        <div class="sheet-fin">
+          <div><span>Mode prévu</span><strong>${cur.method}</strong></div>
+          <div><span>Reste dû</span><strong class="num">${fmt(cur.due)}</strong></div>
+        </div>
+        <div class="sheet-btns">
+          <button class="t-btn" id="act-hk" type="button">${cur.hk === 'Prête' ? 'Marquer à nettoyer' : 'Valider chambre prête'}</button>
+          ${cur.due > 0 ? '<button class="t-btn" id="act-pay" type="button">Encaisser solde</button>' : ''}
+          ${cur.state === 'arrival' ? '<button class="t-btn primary" id="act-main" type="button">Check-in tactile</button>' : ''}
+          ${cur.state === 'occupied' ? '<button class="t-btn primary" id="act-main" type="button">Check-out</button>' : ''}
+        </div>
+      `;
+
+      document.getElementById('act-hk').addEventListener('click', () => {
+        cur.hk = cur.hk === 'Prête' ? 'À nettoyer' : 'Prête';
+        render();
+      });
+      const payBtn = document.getElementById('act-pay');
+      if (payBtn) payBtn.addEventListener('click', () => { cur.due = 0; render(); });
+      const mainBtn = document.getElementById('act-main');
+      if (mainBtn) mainBtn.addEventListener('click', () => {
+        if (cur.state === 'arrival') cur.state = 'occupied';
+        else if (cur.state === 'occupied') {
+          cur.state = 'vacant';
+          cur.guest = 'Libre';
+          cur.due = 0;
+          cur.hk = 'À nettoyer';
+        }
+        render();
+      });
+
+      document.getElementById('s-occ').textContent = `${rooms.filter((r) => r.state === 'occupied').length} / ${rooms.length}`;
+      document.getElementById('s-arr').textContent = String(rooms.filter((r) => r.state === 'arrival').length);
+      document.getElementById('s-dirty').textContent = String(rooms.filter((r) => r.hk !== 'Prête').length);
+      document.getElementById('s-due').textContent = fmt(rooms.reduce((s, r) => s + r.due, 0));
+    }
+
+    document.querySelectorAll('.mode-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        mode = b.dataset.mode;
+        render();
+      });
+    });
+
+    document.querySelectorAll('.f-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.f-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        floor = b.dataset.fl;
+        render();
+      });
+    });
+
+    document.getElementById('btn-next-arrival').addEventListener('click', () => {
+      const next = rooms.find((r) => r.state === 'arrival');
+      if (next) { selectedRoomId = next.id; mode = 'all'; render(); }
+    });
+
+    render();
+  </script>
+</body>
+</html>

@@ -9,6 +9,14 @@ const base = {
 export function Icon({ name, size = 20 }) {
   const p = { width: size, height: size, viewBox: '0 0 24 24', ...base }
   switch (name) {
+    case 'menu':
+      return (
+        <svg {...p}>
+          <path d="M4 7h16" />
+          <path d="M4 12h16" />
+          <path d="M4 17h16" />
+        </svg>
+      )
     case 'layout':
       return (
         <svg {...p}>
@@ -276,6 +284,22 @@ export function Icon({ name, size = 20 }) {
           <path d="M11 3v4" />
           <path d="M15 3c2 0 4 2 4 5v13" />
           <path d="M15 8h4" />
+        </svg>
+      )
+    case 'lock':
+      return (
+        <svg {...p}>
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      )
+    case 'trash':
+      return (
+        <svg {...p}>
+          <path d="M3 6h18" />
+          <path d="M8 6V4h8v2" />
+          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+          <path d="M10 11v6M14 11v6" />
         </svg>
       )
     default:

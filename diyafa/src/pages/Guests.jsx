@@ -5,6 +5,7 @@ import { Field, Modal, StatusPill } from '../ui.jsx'
 import { useStore } from '../store.jsx'
 import { formatDate, guestName, isForeignGuest, money, nights } from '../utils.js'
 import { printFicheEtranger } from '../reports.js'
+import { findDuplicateGuests, findMatchingGuests } from '../compliance.js'
 
 export default function Guests({ onOpenRes }) {
   const api = useStore()
@@ -12,6 +13,8 @@ export default function Guests({ onOpenRes }) {
   const lang = state.lang
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState(null)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [keepChoice, setKeepChoice] = useState({})
 
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -20,6 +23,8 @@ export default function Guests({ onOpenRes }) {
     )
   }, [state.guests, q])
 
+  const dupPairs = useMemo(() => findDuplicateGuests(state.guests), [state.guests])
+
   return (
     <div>
       <div className="page-head">
@@ -27,8 +32,13 @@ export default function Guests({ onOpenRes }) {
           <h1>{t(lang, 'navGuests')}</h1>
           <p>{rows.length} {t(lang, 'guests')}</p>
         </div>
-        <div className="row">
+        <div className="row" style={{ flexWrap: 'wrap' }}>
           <input className="input" style={{ width: 260 }} placeholder={t(lang, 'searchPh')} value={q} onChange={(e) => setQ(e.target.value)} />
+          {dupPairs.length > 0 && (
+            <button className="btn ghost" onClick={() => setMergeOpen(true)}>
+              <Icon name="alert" size={16} /> {t(lang, 'dupAlert', { n: dupPairs.length })} · {t(lang, 'dupReviewBtn')}
+            </button>
+          )}
           <button className="btn gold" onClick={() => setEdit({ firstName: '', lastName: '', phone: '', email: '', idType: 'cin', idNumber: '', nationality: 'Algérienne', city: '', country: 'Algérie', notes: '' })}>
             <Icon name="plus" size={16} /> {t(lang, 'newGuest')}
           </button>
@@ -68,6 +78,74 @@ export default function Guests({ onOpenRes }) {
           onOpenRes={onOpenRes}
         />
       )}
+      {mergeOpen && (
+        <Modal
+          wide
+          title={t(lang, 'dupModalTitle')}
+          onClose={() => setMergeOpen(false)}
+          footer={<button className="btn ghost" onClick={() => setMergeOpen(false)}>{t(lang, 'close')}</button>}
+        >
+          {dupPairs.length === 0 ? (
+            <p className="muted">{t(lang, 'none')}</p>
+          ) : (
+            <div className="fields">
+              {dupPairs.map((pair, idx) => {
+                const key = `${pair.primary.id}:${pair.duplicate.id}`
+                const keepId = keepChoice[key] || pair.primary.id
+                const dropId = keepId === pair.primary.id ? pair.duplicate.id : pair.primary.id
+                const staysA = state.reservations.filter((r) => r.guestId === pair.primary.id).length
+                const staysB = state.reservations.filter((r) => r.guestId === pair.duplicate.id).length
+                return (
+                  <div key={key} className="folio-box">
+                    <div className="tiny muted" style={{ marginBottom: 8 }}>
+                      #{idx + 1} · {pair.reasons.join(', ')}
+                    </div>
+                    <div className="fields two">
+                      {[
+                        { g: pair.primary, stays: staysA },
+                        { g: pair.duplicate, stays: staysB },
+                      ].map(({ g, stays }) => (
+                        <label
+                          key={g.id}
+                          style={{
+                            display: 'block',
+                            padding: 10,
+                            borderRadius: 8,
+                            border: keepId === g.id ? '2px solid var(--gold)' : '1px solid var(--line)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                            <input
+                              type="radio"
+                              name={`dup-${key}`}
+                              checked={keepId === g.id}
+                              onChange={() => setKeepChoice((prev) => ({ ...prev, [key]: g.id }))}
+                            />
+                            <b>{guestName(g)}</b>
+                          </div>
+                          <div className="tiny muted">{g.phone || '—'} · {g.email || '—'}</div>
+                          <div className="tiny muted">{g.idNumber || '—'} · {g.nationality || '—'}</div>
+                          <div className="tiny">{t(lang, 'stays')}: <b>{stays}</b></div>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="btn sm gold"
+                        onClick={() => api.mergeGuests(keepId, dropId)}
+                      >
+                        {t(lang, 'dupMergeBtn')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   )
 }
@@ -78,6 +156,10 @@ function GuestEditor({ guest, onClose, onOpenRes }) {
   const [form, setForm] = useState(guest)
   const stays = api.state.reservations.filter((r) => r.guestId === guest.id)
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const matches = useMemo(
+    () => findMatchingGuests(api.state.guests, form, form.id),
+    [form, api.state.guests],
+  )
 
   function save() {
     api.upsertGuest(form)
@@ -102,6 +184,17 @@ function GuestEditor({ guest, onClose, onOpenRes }) {
         </>
       }
     >
+      {matches.length > 0 && (
+        <div className="alert-row" style={{ marginBottom: 12, marginTop: 0 }}>
+          <Icon name="alert" size={16} />
+          <span>
+            {t(lang, 'dupMatchWarning', {
+              name: guestName(matches[0].guest),
+              reasons: matches[0].reasons.join(', '),
+            })}
+          </span>
+        </div>
+      )}
       <div className="fields two">
         <Field label={t(lang, 'lastName')}><input className="input" value={form.lastName} onChange={set('lastName')} /></Field>
         <Field label={t(lang, 'firstName')}><input className="input" value={form.firstName} onChange={set('firstName')} /></Field>

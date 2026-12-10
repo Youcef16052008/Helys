@@ -9,19 +9,28 @@ export function todayISO() {
   return toISO(new Date())
 }
 
+export function isValidISODate(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
+}
+
 export function parseISO(s) {
+  if (!isValidISODate(s)) return new Date(NaN)
   const [y, m, d] = s.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
 
 export function addDays(iso, n) {
   const d = parseISO(iso)
+  if (Number.isNaN(d.getTime())) return ''
   d.setDate(d.getDate() + n)
   return toISO(d)
 }
 
 export function daysDiff(a, b) {
-  const ms = parseISO(b) - parseISO(a)
+  const da = parseISO(a)
+  const db = parseISO(b)
+  if (Number.isNaN(da.getTime()) || Number.isNaN(db.getTime())) return 0
+  const ms = db - da
   return Math.round(ms / 86400000)
 }
 
@@ -31,10 +40,10 @@ export function nights(checkIn, checkOut) {
 
 export function nightList(checkIn, checkOut) {
   const list = []
-  if (!checkIn) return list
-  const end = checkOut && checkOut > checkIn ? checkOut : addDays(checkIn, 1)
+  if (!isValidISODate(checkIn)) return list
+  const end = isValidISODate(checkOut) && checkOut > checkIn ? checkOut : addDays(checkIn, 1)
   let d = checkIn
-  while (d < end) {
+  while (d && end && d < end) {
     list.push(d)
     d = addDays(d, 1)
     if (list.length > 400) break
@@ -137,22 +146,61 @@ export function isStampExemptMethod(method) {
   return ['card', 'tpe', 'tpc', 'cheque', 'check', 'transfer', 'virement'].includes(m)
 }
 
+/**
+ * Droit de timbre algérien sur paiements en espèces (LF 2025 / Code du Timbre 2026) :
+ * - < 300 DA : exonéré (0 DA)
+ * - 300 à 30 000 DA : 1 % (minimum 5 DA)
+ * - 30 001 à 100 000 DA : 1,5 %
+ * - > 100 000 DA : 2 %
+ */
+export function calcStampDutyDZ2026(gross) {
+  const base = Math.max(0, Math.round(Number(gross) || 0))
+  if (base < 300) return { amount: 0, rate: 0 }
+  if (base <= 30000) return { amount: Math.max(5, Math.round(base * 0.01)), rate: 1 }
+  if (base <= 100000) return { amount: Math.round(base * 0.015), rate: 1.5 }
+  return { amount: Math.round(base * 0.02), rate: 2 }
+}
+
 export function stampDuty(res, settings, gross) {
   const enabled = settings?.stampDutyEnabled === true
-  const rate = Math.max(0, Number(settings?.stampDutyRate) || 0)
-  const amt = Math.max(0, Math.round(Number(settings?.stampDutyAmount) || 0))
-  const pct = rate > 0 ? Math.round(Math.max(0, Number(gross) || 0) * rate / 100) : 0
-  const ifCash = enabled && (pct + amt > 0) ? pct + amt : 0
+  const rateCfg = Math.max(0, Number(settings?.stampDutyRate) || 0)
+  const amtCfg = Math.max(0, Math.round(Number(settings?.stampDutyAmount) || 0))
+  const mode = settings?.stampDutyMode === 'dz2026'
+    ? 'dz2026'
+    : (settings?.stampDutyMode === 'custom'
+      ? 'custom'
+      : ((rateCfg > 0 || amtCfg > 0) ? 'custom' : 'dz2026'))
+
+  let rate = rateCfg
+  let amt = amtCfg
+  let ifCash = 0
+  let isActive = false
+
+  if (mode === 'dz2026') {
+    const tier = calcStampDutyDZ2026(gross)
+    rate = tier.rate
+    amt = 0
+    ifCash = enabled ? tier.amount : 0
+    isActive = enabled
+  } else {
+    const pct = rateCfg > 0 ? Math.round(Math.max(0, Number(gross) || 0) * rateCfg / 100) : 0
+    ifCash = enabled && (pct + amtCfg > 0) ? pct + amtCfg : 0
+    isActive = enabled && (rateCfg > 0 || amtCfg > 0)
+  }
+
   const pays = res?.payments || []
-  const hasCash = pays.some((p) => isCashMethod(p.method))
-  const hasExempt = pays.some((p) => isStampExemptMethod(p.method))
+  const hasCash = pays.some((p) => isCashMethod(p.method) && Number(p.amount) > 0)
+  const hasExempt = pays.some((p) => isStampExemptMethod(p.method) && Number(p.amount) > 0)
   const amount = ifCash && hasCash && !hasExempt ? ifCash : 0
-  return { enabled: enabled && (rate > 0 || amt > 0), rate, amt, amount, ifCash }
+  return { enabled: isActive, mode, rate, amt, amount, ifCash }
 }
 
 export function stampDutyText(fo, t, lang) {
   const n = Number(fo?.stampRate) || 0
   const a = Number(fo?.stampAmt) || 0
+  if (fo?.stampMode === 'dz2026' && n > 0) {
+    return t(lang, 'stampDutyLineDz2026', { n })
+  }
   if (n > 0 && a > 0) return t(lang, 'stampDutyLineBoth', { n, a: money(a, lang) })
   if (a > 0) return t(lang, 'stampDutyLineAmt', { a: money(a, lang) })
   return t(lang, 'stampDutyLine', { n })
@@ -305,6 +353,8 @@ export function cashReport(state, from, to) {
           resId: r.id,
           guestId: r.guestId,
           roomId: r.roomId,
+          userId: p.userId || '',
+          userName: p.userName || p.by || '',
           source: 'folio',
         })
       }
@@ -322,6 +372,8 @@ export function cashReport(state, from, to) {
           method: p.method || 'cash',
           amount: Number(p.amount) || 0,
           ticketId: tk.id,
+          userId: p.userId || tk.userId || '',
+          userName: p.userName || tk.userName || '',
           source: 'restaurant',
         })
       }
@@ -336,10 +388,14 @@ export function cashReport(state, from, to) {
   let caOther = 0
   for (const r of state.reservations || []) {
     if (r.status !== 'checked_in' && r.status !== 'checked_out') continue
-    let d = r.checkIn
-    while (d && r.checkOut && d < r.checkOut) {
-      if (inDateRange(d, from, to)) caStay += rateOnNight(r, d)
-      d = addDays(d, 1)
+    if (isValidISODate(r.checkIn) && isValidISODate(r.checkOut)) {
+      let d = r.checkIn
+      let guard = 0
+      while (d && d < r.checkOut && guard < 400) {
+        if (inDateRange(d, from, to)) caStay += rateOnNight(r, d)
+        d = addDays(d, 1)
+        guard += 1
+      }
     }
     for (const c of r.charges || []) {
       if (!inDateRange(c.date, from, to)) continue
@@ -541,13 +597,18 @@ export function earlyLateFees(res, settings = {}) {
 export function billedParty(res, state = {}) {
   const guest = (state.guests || []).find((g) => g.id === res?.guestId)
   const group = (state.groups || []).find((g) => g.id === res?.groupId)
+  const company = (state.companies || []).find((c) => c.id === res?.companyId || c.id === group?.companyId)
   return {
     guest,
     group,
-    company: group?.company || guest?.company || '',
-    nif: group?.nif || guest?.nif || '',
-    address: group?.address || guest?.companyAddress || '',
-    name: group?.name || '',
+    companyObj: company || null,
+    company: company?.name || group?.company || guest?.company || '',
+    nif: company?.nif || group?.nif || guest?.nif || '',
+    nis: company?.nis || group?.nis || guest?.nis || '',
+    ai: company?.ai || group?.ai || guest?.ai || '',
+    rc: company?.rc || group?.rc || guest?.rc || '',
+    address: company?.address || group?.address || guest?.companyAddress || '',
+    name: group?.name || company?.name || '',
   }
 }
 
@@ -597,11 +658,81 @@ export function folio(res, settings = {}) {
   const opts = taxOpts(settings, res)
   const pax = (Number(res.adults) || 1) + (Number(res.children) || 0)
   const stayWanted = opts.stayTax * n * pax
-  const split = splitInclusive(afterDisc, opts.taxRate, stayWanted, opts.taxIncluded)
-  const ht = split.ht
-  const tva = split.tva
-  const ttc = split.ttc
-  const stay = split.stay
+  const chargesList = Array.isArray(res.charges) ? res.charges : []
+  const hasCustomChargeVat = chargesList.some((c) => {
+    if (c.vatRate === undefined || c.vatRate === null || c.vatRate === '') return false
+    const rate = Number(c.vatRate)
+    return Number.isFinite(rate) && rate >= 0 && rate <= 100 && rate !== opts.taxRate
+  })
+
+  let ht = 0
+  let tva = 0
+  let ttc = 0
+  let stay = 0
+  let vatBreakdown = []
+
+  if (!hasCustomChargeVat) {
+    const split = splitInclusive(afterDisc, opts.taxRate, stayWanted, opts.taxIncluded)
+    ht = split.ht
+    tva = split.tva
+    ttc = split.ttc
+    stay = split.stay
+    if (ht > 0 || tva > 0) {
+      vatBreakdown = [{ rate: opts.taxRate, ht, tva, ttc: ht + tva }]
+    }
+  } else {
+    const rawLines = []
+    if (room > 0) rawLines.push({ amount: room, vatRate: opts.taxRate, carriesStayTax: true })
+    if (meal > 0) rawLines.push({ amount: meal, vatRate: opts.taxRate, carriesStayTax: false })
+    if (early > 0) rawLines.push({ amount: early, vatRate: opts.taxRate, carriesStayTax: false })
+    if (late > 0) rawLines.push({ amount: late, vatRate: opts.taxRate, carriesStayTax: false })
+    for (const c of chargesList) {
+      const amt = Math.max(0, Math.round((Number(c.amount) || 0) * (Number(c.qty) || 1)))
+      if (amt <= 0) continue
+      const rVal = (c.vatRate !== undefined && c.vatRate !== null && c.vatRate !== '' && Number.isFinite(Number(c.vatRate)))
+        ? Math.max(0, Math.min(100, Number(c.vatRate)))
+        : opts.taxRate
+      rawLines.push({ amount: amt, vatRate: rVal, carriesStayTax: false })
+    }
+    let remDisc = discount
+    for (let i = 0; i < rawLines.length && remDisc > 0; i += 1) {
+      const cut = Math.min(rawLines[i].amount, remDisc)
+      rawLines[i].amount -= cut
+      remDisc -= cut
+    }
+    let remStay = Math.max(0, Math.round(stayWanted))
+    const byRate = new Map()
+    for (const line of rawLines) {
+      if (line.amount <= 0) continue
+      let lineStay = 0
+      let taxable = line.amount
+      if (opts.taxIncluded && line.carriesStayTax && remStay > 0) {
+        lineStay = Math.min(remStay, line.amount)
+        remStay -= lineStay
+        taxable = line.amount - lineStay
+      }
+      const sp = splitVat(taxable, line.vatRate, opts.taxIncluded)
+      ht += sp.ht
+      tva += sp.tva
+      stay += lineStay
+      ttc += sp.ttc + lineStay
+      const prev = byRate.get(line.vatRate) || { rate: line.vatRate, ht: 0, tva: 0, ttc: 0 }
+      prev.ht += sp.ht
+      prev.tva += sp.tva
+      prev.ttc += sp.ttc
+      byRate.set(line.vatRate, prev)
+    }
+    if (remStay > 0) {
+      if (opts.taxIncluded) {
+        stay += Math.min(remStay, ht + tva)
+      } else {
+        stay += remStay
+        ttc += remStay
+      }
+    }
+    vatBreakdown = [...byRate.values()].sort((a, b) => a.rate - b.rate)
+  }
+
   const gross = ttc
   const paid = (res.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0)
   const nightsPaid = Math.min(n, (res.payments || []).reduce((s, p) => s + Math.max(0, Number(p.nights) || 0), 0))
@@ -619,12 +750,14 @@ export function folio(res, settings = {}) {
     discAmt,
     ht,
     tva,
+    vatBreakdown,
     ttc,
     stay,
     pax,
     gross,
     paid,
     stamp: duty.amount,
+    stampMode: duty.mode,
     stampRate: duty.rate,
     stampAmt: duty.amt,
     stampEnabled: duty.enabled,
@@ -682,25 +815,27 @@ export function taxOpts(settings = {}, res = {}) {
 
 export function taxPeriodReport(state, from, to) {
   const settings = state.settings || {}
-  const taxRate = Number(settings.taxRate) || 0
-  const stayTax = Number(settings.stayTax) || 0
   const mealRates = settings.mealRates || {}
   const rows = []
   for (const r of state.reservations || []) {
     if (r.status === 'cancelled' || r.status === 'no_show') continue
-    if (!r.checkIn || !r.checkOut) continue
+    if (!isValidISODate(r.checkIn) || !isValidISODate(r.checkOut)) continue
     if (r.checkOut <= from || r.checkIn > to) continue
     let nIn = 0
+    let room = 0
     let d = r.checkIn
-    while (d < r.checkOut) {
-      if (d >= from && d <= to) nIn += 1
+    let guard = 0
+    while (d && d < r.checkOut && guard < 400) {
+      if (d >= from && d <= to) {
+        nIn += 1
+        room += rateOnNight(r, d)
+      }
       d = addDays(d, 1)
-      if (nIn > 400) break
+      guard += 1
     }
     if (!nIn) continue
     const n = nights(r.checkIn, r.checkOut)
     const mealRate = mealRates[r.mealPlan] || 0
-    const room = nIn * (Number(r.rate) || 0)
     const meal = nIn * (Number(r.adults) || 1) * mealRate
     let extras = 0
     for (const c of r.charges || []) {
@@ -759,7 +894,20 @@ export function nightRate(type, adults, room, iso, settings = {}) {
   if (high && Number(type.seasonRate) > 0) return Number(type.seasonRate)
   if (we && Number(type.weekendRate) > 0) return Number(type.weekendRate)
   let base = Number(suggestedRate(type, adults, room)) || 0
-  if (high && Number(settings.seasonPct) > 0) base = Math.round(base * (1 + Number(settings.seasonPct) / 100))
+  const periods = Array.isArray(settings.ratePeriods) ? settings.ratePeriods : []
+  const roomTypeId = room?.typeId || type?.id || ''
+  const matchingSpecific = periods.filter((p) => p.roomTypeId && p.roomTypeId === roomTypeId && iso >= p.from && iso <= p.to)
+  const matchingGeneral = periods.filter((p) => !p.roomTypeId && iso >= p.from && iso <= p.to)
+  const matchedPeriod = matchingSpecific.length
+    ? matchingSpecific.sort((a, b) => Number(b.pct) - Number(a.pct))[0]
+    : matchingGeneral.length
+      ? matchingGeneral.sort((a, b) => Number(b.pct) - Number(a.pct))[0]
+      : null
+  if (matchedPeriod && Number.isFinite(Number(matchedPeriod.pct)) && Number(matchedPeriod.pct) !== 0) {
+    base = Math.max(0, Math.round(base * (1 + Number(matchedPeriod.pct) / 100)))
+  } else if (high && Number(settings.seasonPct) > 0) {
+    base = Math.round(base * (1 + Number(settings.seasonPct) / 100))
+  }
   if (we && Number(settings.weekendPct) > 0) base = Math.round(base * (1 + Number(settings.weekendPct) / 100))
   return base
 }
@@ -815,7 +963,7 @@ export function computeStats(state, today) {
     (r.payments || []).filter((p) => p.date === today).map((p) => p.amount),
   )
   const revenue = paymentsToday.reduce((s, a) => s + Number(a), 0)
-  const nightValue = occupiedRes.reduce((s, r) => s + (Number(r.rate) || 0), 0)
+  const nightValue = occupiedRes.reduce((s, r) => s + rateOnNight(r, today), 0)
   const extrasToday = reservations
     .filter((r) => r.status === 'checked_in' || r.status === 'checked_out')
     .flatMap((r) => r.charges || [])
@@ -987,6 +1135,59 @@ export function hotelNotifs(state, now = Date.now()) {
       page: 'front',
     })
   }
+  const dayDiff = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000)
+  const compAlerts = (state.complianceDocs || []).filter((d) => {
+    if (!d || (!d.refNumber && !d.issueDate) || !isValidISODate(d.expiryDate)) return false
+    return dayDiff(today, d.expiryDate) <= 30
+  })
+  if (compAlerts.length) {
+    const hasExpired = compAlerts.some((d) => dayDiff(today, d.expiryDate) < 0)
+    add({
+      id: `comp-19158-${compAlerts.length}`,
+      level: hasExpired ? 'bad' : 'warn',
+      n: compAlerts.length,
+      titleKey: 'notifComplianceAlert',
+      vars: { n: compAlerts.length },
+      sub: compAlerts.slice(0, 2).map((d) => d.code).join(' · '),
+      page: 'reports',
+    })
+  }
+  const lowStock = (state.stockItems || []).filter((i) => i && Number(i.minQty) > 0 && Number(i.qty) <= Number(i.minQty))
+  if (lowStock.length) {
+    add({
+      id: `stock-low-${lowStock.length}`,
+      level: 'warn',
+      n: lowStock.length,
+      titleKey: 'notifLowStock',
+      vars: { n: lowStock.length },
+      sub: lowStock.slice(0, 3).map((i) => i.name).join(' · '),
+      page: 'restaurant',
+    })
+  }
+  const openOta = (state.otaConflicts || []).filter((c) => c && c.status !== 'resolved')
+  if (openOta.length) {
+    add({
+      id: `ota-conflict-${openOta.length}`,
+      level: 'bad',
+      n: openOta.length,
+      titleKey: 'notifOtaConflict',
+      vars: { n: openOta.length },
+      sub: openOta.slice(0, 2).map((c) => c.roomNumber || c.roomId).join(' · '),
+      page: 'settings',
+    })
+  }
+  const pendingSatim = (state.satimOrders || []).filter((o) => o && o.status === 'pending')
+  if (pendingSatim.length) {
+    add({
+      id: `satim-pending-${pendingSatim.length}`,
+      level: 'info',
+      n: pendingSatim.length,
+      titleKey: 'notifSatimPending',
+      vars: { n: pendingSatim.length },
+      sub: pendingSatim.slice(0, 2).map((o) => o.orderNumber).join(' · '),
+      page: 'settings',
+    })
+  }
   return out
 }
 
@@ -999,15 +1200,24 @@ export function emptyOccupant() {
   return {
     lastName: '',
     firstName: '',
+    fatherName: '',
+    motherName: '',
+    profession: '',
     gender: '',
     nationality: '',
     idType: 'cin',
     idNumber: '',
+    idIssueDate: '',
+    idIssuePlace: '',
     birthDate: '',
     birthPlace: '',
+    address: '',
     phone: '',
     comingFrom: '',
     goingTo: '',
+    enteredWithForeignPassport: false,
+    entryDate: '',
+    borderPost: '',
   }
 }
 
@@ -1027,15 +1237,24 @@ export function stayOccupants(res, guest) {
         ...o,
         lastName: o.lastName || guest.lastName || '',
         firstName: o.firstName || guest.firstName || '',
+        fatherName: o.fatherName || guest.fatherName || '',
+        motherName: o.motherName || guest.motherName || '',
+        profession: o.profession || guest.profession || '',
         gender: o.gender || guest.gender || '',
         nationality: o.nationality || guest.nationality || '',
         idType: o.idType || guest.idType || 'cin',
         idNumber: o.idNumber || guest.idNumber || '',
+        idIssueDate: o.idIssueDate || guest.idIssueDate || '',
+        idIssuePlace: o.idIssuePlace || guest.idIssuePlace || '',
         birthDate: o.birthDate || guest.birthDate || '',
         birthPlace: o.birthPlace || guest.birthPlace || '',
+        address: o.address || guest.address || '',
         phone: o.phone || guest.phone || '',
         comingFrom: o.comingFrom || guest.comingFrom || '',
         goingTo: o.goingTo || guest.goingTo || '',
+        enteredWithForeignPassport: Boolean(o.enteredWithForeignPassport || guest.enteredWithForeignPassport),
+        entryDate: o.entryDate || guest.entryDate || '',
+        borderPost: o.borderPost || guest.borderPost || '',
       })
     } else {
       slots.push(o)
@@ -1062,6 +1281,7 @@ export function selectedForeignOccupants(res, guest) {
 
 export function isForeignGuest(g) {
   if (!g) return false
+  if (g.enteredWithForeignPassport) return true
   if (g.idType === 'passport') return true
   const n = String(g.nationality || '')
     .toLowerCase()
@@ -1074,9 +1294,10 @@ export function isForeignGuest(g) {
 }
 
 export function invoiceNumber(res, settings) {
+  if (res?.invoiceNo) return res.invoiceNo
   const y = (res.checkOut || todayISO()).slice(0, 4)
   const num = String(res.id).replace(/\D/g, '').slice(-4) || '0001'
-  return `${settings.invoicePrefix || 'FAC'}-${y}-${pad(num, 4)}`
+  return `${settings?.invoicePrefix || 'FAC'}-${y}-${pad(num, 4)}`
 }
 
 export function receiptNumber(res, settings) {
@@ -1135,8 +1356,32 @@ export function roomCapacity(room, type) {
   return Number(room?.capacity) || Number(type?.capacity) || 2
 }
 
+export function safeLogoUrl(src) {
+  const s = String(src || '').trim()
+  if (!s) return ''
+  if (/^\.\/logo\.png(\?v=[a-zA-Z0-9_-]+)?$/.test(s)) return s
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) return s
+  return ''
+}
+
+export function sanitizeSpreadsheetCell(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : ''
+  const s = String(value ?? '')
+  if (/^[\s]*[=+\-@\t\r]/.test(s)) return `'${s}`
+  return s
+}
+
+export function csvCell(value, sep = ';') {
+  const safe = sanitizeSpreadsheetCell(value)
+  const s = String(safe)
+  if (s.includes(sep) || s.includes('"') || s.includes('\n') || s.includes('\r')) {
+    return `"${s.replace(/"/g, '""')}"`
+  }
+  return s
+}
+
 export function hotelLogoSrc(settings) {
-  return (settings && settings.logo) || './logo.png'
+  return safeLogoUrl(settings?.logo) || './logo.png'
 }
 
 export function readHotelLogo(file) {

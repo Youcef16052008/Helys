@@ -28,7 +28,7 @@ export default function Billing({ onOpen }) {
         return `${guestName(g)} ${rm?.number} ${r.id}`.toLowerCase().includes(s)
       })
       .sort((a, b) => b.fo.due - a.fo.due)
-  }, [state.reservations, q, onlyOpen])
+  }, [state.reservations, q, onlyOpen, api])
 
   const totalDue = rows.reduce((s, x) => s + Math.max(0, x.fo.due), 0)
 

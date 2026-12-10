@@ -4,6 +4,7 @@ import { Icon } from '../icons.jsx'
 import { useStore } from '../store.jsx'
 import { guideSections } from '../guide.js'
 import { printGuide } from '../reports.js'
+import { AntiTurnoverPanel } from '../Phase3Panels.jsx'
 
 export default function Guide() {
   const { state } = useStore()
@@ -28,6 +29,8 @@ export default function Guide() {
           <Icon name="print" size={16} /> {t(lang, 'printGuide')}
         </button>
       </div>
+
+      <AntiTurnoverPanel />
 
       <p className="guide-intro">{t(lang, 'guideIntro')}</p>
 

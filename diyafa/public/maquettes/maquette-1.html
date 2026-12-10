@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maquette 1 — HELYS Atelier (Style Mews Minimaliste)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F6F7F9;
+      --surface: #FFFFFF;
+      --surface-subtle: #F9FAFB;
+      --ink: #0F172A;
+      --ink-muted: #64748B;
+      --ink-faint: #94A3B8;
+      --line: #E5E7EB;
+      --line-strong: #CBD5E1;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: #EFF6FF;
+      --green: #15803D;
+      --green-soft: #DCFCE7;
+      --amber: #B45309;
+      --amber-soft: #FEF3C7;
+      --red: #B91C1C;
+      --red-soft: #FEE2E2;
+      --slate-soft: #F1F5F9;
+      --radius: 8px;
+      --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    .app { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px;
+      gap: 24px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.02em;
+    }
+    .brand-name { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; white-space: nowrap; }
+
+    .nav-section { display: flex; flex-direction: column; gap: 4px; }
+    .nav-label { font-size: 12px; color: var(--ink-faint); padding: 0 10px 6px; font-weight: 500; }
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 500;
+      text-align: left;
+      white-space: nowrap;
+      transition: background 150ms cubic-bezier(0.16, 1, 0.3, 1), color 150ms;
+    }
+    .nav-btn:hover { background: var(--bg); color: var(--ink); }
+    .nav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .nav-count { font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .nav-btn.active .nav-count { color: var(--accent); }
+
+    .sidebar-foot {
+      margin-top: auto;
+      padding: 14px 10px 4px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .sidebar-foot strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+
+    /* Main Column */
+    .main { display: flex; flex-direction: column; min-width: 0; }
+
+    .topbar {
+      height: 60px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .breadcrumb { font-size: 13px; color: var(--ink-muted); white-space: nowrap; }
+    .breadcrumb strong { color: var(--ink); font-weight: 600; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; }
+    .search-box {
+      width: 260px;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      font-size: 13px;
+    }
+    .search-box:focus { background: var(--surface); border-color: var(--accent); outline: none; }
+    .btn-primary {
+      height: 36px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+      transition: background 150ms;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 500;
+      font-size: 13px;
+      white-space: nowrap;
+      transition: border-color 150ms, background 150ms;
+    }
+    .btn-secondary:hover { background: var(--bg); border-color: var(--line-strong); }
+
+    /* Workspace body */
+    .content { padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 22px; max-width: 1440px; width: 100%; }
+
+    /* Above-the-fold KPI strip — single elevation hairline divider */
+    .kpi-strip {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .kpi-item {
+      padding: 18px 22px;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-item:last-child { border-right: none; }
+    .kpi-label { font-size: 12px; color: var(--ink-muted); font-weight: 500; }
+    .kpi-value { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+    .kpi-meta { font-size: 12px; color: var(--ink-muted); }
+    .kpi-meta .up { color: var(--green); font-weight: 600; }
+    .kpi-meta .warn { color: var(--amber); font-weight: 600; }
+
+    /* Toolbar above tape chart */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .segmented {
+      display: inline-flex;
+      background: #ECEEF2;
+      padding: 3px;
+      border-radius: 7px;
+      gap: 2px;
+    }
+    .seg-btn {
+      padding: 6px 12px;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background 150ms, color 150ms;
+    }
+    .seg-btn.active { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,0.06); }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+    /* Tape Chart */
+    .timeline-shell {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+    .timeline-grid {
+      width: 100%;
+      min-width: 900px;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    .timeline-grid th {
+      padding: 12px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      text-align: center;
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid #F1F5F9;
+      background: var(--surface-subtle);
+    }
+    .timeline-grid th:first-child { text-align: left; width: 200px; padding-left: 18px; }
+    .timeline-grid th.today-col { color: var(--accent); background: #F5F9FF; }
+    .timeline-grid td {
+      height: 54px;
+      border-bottom: 1px solid #F1F5F9;
+      border-right: 1px solid #F1F5F9;
+      vertical-align: middle;
+      position: relative;
+      padding: 0;
+    }
+    .timeline-grid tr:last-child td { border-bottom: none; }
+    .room-cell {
+      padding: 8px 18px !important;
+      background: var(--surface);
+    }
+    .room-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .room-num { font-weight: 700; font-size: 14px; }
+    .room-hk { font-size: 11px; font-weight: 500; }
+    .hk-ready { color: var(--green); }
+    .hk-dirty { color: var(--amber); }
+    .hk-ooo { color: var(--red); }
+    .room-sub { font-size: 12px; color: var(--ink-muted); }
+
+    .stay-bar {
+      position: absolute;
+      top: 7px;
+      bottom: 7px;
+      left: 4px;
+      right: 4px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: left;
+      overflow: hidden;
+      z-index: 2;
+      transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms;
+    }
+    .stay-bar:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(15,23,42,0.08); }
+    .stay-bar.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .stay-in { background: var(--green-soft); color: #14532D; border-color: #BBF7D0; }
+    .stay-conf { background: var(--accent-soft); color: #1E3A8A; border-color: #BFDBFE; }
+    .stay-opt { background: var(--amber-soft); color: #78350F; border-color: #FDE68A; }
+    .stay-out { background: var(--slate-soft); color: #334155; border-color: #CBD5E1; }
+    .stay-guest { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stay-due { font-size: 11px; opacity: 0.85; white-space: nowrap; }
+
+    /* Operations summary table below chart */
+    .table-shell {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .table-head {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .table-head h2 { font-size: 15px; font-weight: 600; }
+    .ops-table { width: 100%; border-collapse: collapse; }
+    .ops-table th {
+      padding: 10px 18px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-subtle);
+    }
+    .ops-table td {
+      padding: 11px 18px;
+      border-bottom: 1px solid #F1F5F9;
+      font-size: 13px;
+    }
+    .ops-table tr:last-child td { border-bottom: none; }
+    .ops-table tbody tr:hover { background: var(--surface-subtle); }
+    .right { text-align: right !important; }
+    .text-link {
+      background: none;
+      border: none;
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 13px;
+      padding: 4px 0;
+    }
+    .text-link:hover { text-decoration: underline; }
+
+    /* Slide-out Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.22);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms;
+      z-index: 40;
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 440px;
+      max-width: 94vw;
+      background: var(--surface);
+      border-left: 1px solid var(--line);
+      transform: translateX(100%);
+      transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .drawer-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+    .drawer-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .close-btn {
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      font-size: 16px;
+      line-height: 1;
+      color: var(--ink-muted);
+    }
+    .close-btn:hover { color: var(--ink); background: var(--bg); }
+    .drawer-body { padding: 20px 24px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 20px; }
+    .detail-group { display: flex; flex-direction: column; gap: 8px; }
+    .detail-group h3 { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+    .kv-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #F1F5F9; font-size: 13px; }
+    .kv-row:last-child { border-bottom: none; }
+    .kv-key { color: var(--ink-muted); }
+    .kv-val { font-weight: 500; text-align: right; }
+    .total-row { font-size: 15px; font-weight: 700; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; }
+    .drawer-footer {
+      padding: 16px 24px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      gap: 10px;
+      background: var(--surface-subtle);
+    }
+    .drawer-footer button { flex: 1; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: var(--ink);
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms, transform 180ms;
+      z-index: 60;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 960px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+      .kpi-item { border-bottom: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div class="brand">
+        <div class="brand-mark">H</div>
+        <span class="brand-name">HELYS Atelier</span>
+      </div>
+
+      <nav class="nav-section">
+        <div class="nav-label">Exploitation</div>
+        <button class="nav-btn active" data-view="planning" type="button">
+          <span>Planning chambres</span>
+          <span class="nav-count" id="nav-count-stays">6</span>
+        </button>
+        <button class="nav-btn" data-view="arrivals" type="button">
+          <span>Arrivées & départs</span>
+          <span class="nav-count" id="nav-count-arr">2</span>
+        </button>
+        <button class="nav-btn" data-view="housekeeping" type="button">
+          <span>Gouvernante</span>
+          <span class="nav-count" id="nav-count-dirty">2</span>
+        </button>
+        <button class="nav-btn" data-view="finance" type="button">
+          <span>Caisse & G50</span>
+          <span class="nav-count">DZ</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <strong>Hôtel El Aurassi Alger</strong>
+        <span>RC 16/00-012456B24 · NIF 002416</span>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="breadcrumb">Réception / <strong id="view-title">Planning chambres</strong></div>
+        <div class="topbar-right">
+          <input class="search-box" id="search-input" type="search" placeholder="Rechercher client ou chambre..." aria-label="Rechercher un client ou une chambre" />
+          <button class="btn-primary" id="new-booking-btn" type="button">Nouvelle réservation</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section class="kpi-strip" aria-label="Indicateurs du jour">
+          <div class="kpi-item">
+            <span class="kpi-label">Taux d'occupation</span>
+            <span class="kpi-value num" id="kpi-occ">75%</span>
+            <span class="kpi-meta"><span class="up">6 / 8 chambres</span> · Moy. hebdo 71%</span>
+          </div>
+          <div class="kpi-item">
+            <span class="kpi-label">Arrivées / Départs</span>
+            <span class="kpi-value num" id="kpi-mov">2 / 1</span>
+            <span class="kpi-meta">1 fiche police 24h à déposer</span>
+          </div>
+          <div class="kpi-item">
+            <span class="kpi-label">Tarif moyen (ADR)</span>
+            <span class="kpi-value num">11 400 DA</span>
+            <span class="kpi-meta">RevPAR <span class="num">8 550 DA</span> · TVA 9%</span>
+          </div>
+          <div class="kpi-item">
+            <span class="kpi-label">Encaissements du jour</span>
+            <span class="kpi-value num" id="kpi-cash">76 250 DA</span>
+            <span class="kpi-meta">Espèces + TPE · Timbre 2026 inclus</span>
+          </div>
+        </section>
+
+        <section class="toolbar" aria-label="Filtres du planning">
+          <div class="segmented" role="tablist" aria-label="Filtrer par étage">
+            <button class="seg-btn active" data-floor="all" type="button">Tous les étages</button>
+            <button class="seg-btn" data-floor="1" type="button">Étage 1</button>
+            <button class="seg-btn" data-floor="2" type="button">Étage 2</button>
+            <button class="seg-btn" data-floor="3" type="button">Suites</button>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="swatch" style="background:#BBF7D0"></span>En séjour</span>
+            <span class="legend-item"><span class="swatch" style="background:#BFDBFE"></span>Confirmée</span>
+            <span class="legend-item"><span class="swatch" style="background:#FDE68A"></span>Option</span>
+            <span class="legend-item"><span class="swatch" style="background:#CBD5E1"></span>Départ effectué</span>
+          </div>
+        </section>
+
+        <section class="timeline-shell" aria-label="Planning hebdomadaire des chambres">
+          <table class="timeline-grid">
+            <thead>
+              <tr>
+                <th>Chambre · État</th>
+                <th>Lun 08</th>
+                <th class="today-col">Mar 09 · Aujourd'hui</th>
+                <th>Mer 10</th>
+                <th>Jeu 11</th>
+                <th>Ven 12</th>
+                <th>Sam 13</th>
+                <th>Dim 14</th>
+              </tr>
+            </thead>
+            <tbody id="timeline-body"></tbody>
+          </table>
+        </section>
+
+        <section class="table-shell" aria-label="Mouvements du jour">
+          <div class="table-head">
+            <h2 id="list-heading">Mouvements & folios actifs</h2>
+            <span style="font-size:12px;color:var(--ink-muted)">Cliquez sur un séjour pour ouvrir le tiroir latéral sans quitter la grille</span>
+          </div>
+          <table class="ops-table">
+            <thead>
+              <tr>
+                <th>Chambre</th>
+                <th>Client</th>
+                <th>Séjour</th>
+                <th>Statut</th>
+                <th>Police 24h</th>
+                <th class="right">Solde dû</th>
+                <th class="right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="ops-body"></tbody>
+          </table>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop" id="backdrop"></div>
+  <aside class="drawer" id="drawer" aria-label="Détail du séjour">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-title" id="dr-guest">—</div>
+        <div class="drawer-sub" id="dr-meta">—</div>
+      </div>
+      <button class="close-btn" id="close-drawer" type="button" aria-label="Fermer le tiroir">&times;</button>
+    </div>
+    <div class="drawer-body" id="dr-body"></div>
+    <div class="drawer-footer">
+      <button class="btn-secondary" id="dr-pay-btn" type="button">Encaisser le solde</button>
+      <button class="btn-primary" id="dr-status-btn" type="button">Check-in</button>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const DAYS = 7;
+    const rooms = [
+      { id: '101', floor: '1', type: 'Standard Double', hk: 'ready', hkLabel: 'Prête' },
+      { id: '102', floor: '1', type: 'Standard Twin', hk: 'dirty', hkLabel: 'À nettoyer' },
+      { id: '103', floor: '1', type: 'Standard Double', hk: 'ready', hkLabel: 'Prête' },
+      { id: '201', floor: '2', type: 'Supérieure Vue Mer', hk: 'ready', hkLabel: 'Prête' },
+      { id: '202', floor: '2', type: 'Supérieure Balcon', hk: 'dirty', hkLabel: 'À nettoyer' },
+      { id: '203', floor: '2', type: 'Supérieure Double', hk: 'ready', hkLabel: 'Prête' },
+      { id: '301', floor: '3', type: 'Suite Junior', hk: 'ready', hkLabel: 'Prête' },
+      { id: '302', floor: '3', type: 'Suite Ambassadeur', hk: 'ooo', hkLabel: 'Hors service' },
+    ];
+
+    const stays = [
+      { id: 'RES-2401', room: '101', guest: 'Karim Benali', nationality: 'Algérienne', idDoc: 'CIN 10948271', start: 0, len: 3, rate: 9500, status: 'checked_in', paid: 28500, method: 'card', police: 'N/A', meal: 'BB' },
+      { id: 'RES-2402', room: '102', guest: 'Claire Moreau', nationality: 'Française', idDoc: 'Passeport FR88421', start: 1, len: 4, rate: 10500, status: 'confirmed', paid: 10000, method: 'cash', police: 'À déclarer (< 24h)', meal: 'HB' },
+      { id: 'RES-2403', room: '103', guest: 'SARL Numidia · R. Haddad', nationality: 'Algérienne', idDoc: 'CIN 09382716', start: 2, len: 3, rate: 9500, status: 'option', paid: 0, method: 'transfer', police: 'N/A', meal: 'BB' },
+      { id: 'RES-2404', room: '201', guest: 'Yasmine Mansouri', nationality: 'Algérienne', idDoc: 'CIN 11928374', start: 0, len: 4, rate: 12500, status: 'checked_in', paid: 25000, method: 'cash', police: 'N/A', meal: 'BB' },
+      { id: 'RES-2405', room: '203', guest: 'Marco Bellini', nationality: 'Italienne', idDoc: 'Passeport IT44109', start: 1, len: 3, rate: 12500, status: 'confirmed', paid: 0, method: 'cash', police: 'Déclarée · DGSN-41', meal: 'FB' },
+      { id: 'RES-2406', room: '301', guest: 'Dr. Omar Cherif', nationality: 'Algérienne', idDoc: 'CIN 08441920', start: 0, len: 2, rate: 18000, status: 'checked_in', paid: 36000, method: 'card', police: 'N/A', meal: 'BB' },
+    ];
+
+    let activeFloor = 'all';
+    let searchTerm = '';
+    let selectedId = null;
+    let totalCash = 76250;
+
+    function fmtDA(n) {
+      return `${Math.round(n).toLocaleString('fr-FR')} DA`;
+    }
+
+    function calcStamp2026(gross, method) {
+      if (method !== 'cash' || gross < 300) return { amount: 0, rate: 0 };
+      if (gross <= 30000) return { amount: Math.max(5, Math.round(gross * 0.01)), rate: 1 };
+      if (gross <= 100000) return { amount: Math.round(gross * 0.015), rate: 1.5 };
+      return { amount: Math.round(gross * 0.02), rate: 2 };
+    }
+
+    function stayTotals(s) {
+      const gross = s.len * s.rate;
+      const stamp = calcStamp2026(gross, s.method);
+      const total = gross + stamp.amount;
+      const due = Math.max(0, total - s.paid);
+      return { gross, stamp: stamp.amount, stampRate: stamp.rate, total, due };
+    }
+
+    function statusMeta(st) {
+      if (st === 'checked_in') return { cls: 'stay-in', label: 'En séjour' };
+      if (st === 'confirmed') return { cls: 'stay-conf', label: 'Confirmée' };
+      if (st === 'option') return { cls: 'stay-opt', label: 'Option' };
+      return { cls: 'stay-out', label: 'Départ effectué' };
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function filteredRooms() {
+      return rooms.filter((r) => {
+        if (activeFloor !== 'all' && r.floor !== activeFloor) return false;
+        if (!searchTerm) return true;
+        const q = searchTerm.toLowerCase();
+        const st = stays.find((s) => s.room === r.id);
+        return r.id.includes(q) || r.type.toLowerCase().includes(q) || (st && st.guest.toLowerCase().includes(q));
+      });
+    }
+
+    function render() {
+      const visRooms = filteredRooms();
+      const tbody = document.getElementById('timeline-body');
+      tbody.innerHTML = '';
+
+      visRooms.forEach((room) => {
+        const tr = document.createElement('tr');
+        const hkCls = room.hk === 'ready' ? 'hk-ready' : room.hk === 'dirty' ? 'hk-dirty' : 'hk-ooo';
+        const tdRoom = document.createElement('td');
+        tdRoom.className = 'room-cell';
+        tdRoom.innerHTML = `
+          <div class="room-head">
+            <span class="room-num num">${room.id}</span>
+            <span class="room-hk ${hkCls}">${room.hkLabel}</span>
+          </div>
+          <div class="room-sub">${room.type}</div>
+        `;
+        tr.appendChild(tdRoom);
+
+        const st = stays.find((s) => s.room === room.id);
+        for (let d = 0; d < DAYS; d += 1) {
+          const td = document.createElement('td');
+          if (d === 1) td.style.background = '#FAFBFD';
+          if (st && d === st.start) {
+            const meta = statusMeta(st.status);
+            const tot = stayTotals(st);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `stay-bar ${meta.cls}${selectedId === st.id ? ' selected' : ''}`;
+            btn.style.width = `calc(${st.len * 100}% - 8px)`;
+            btn.innerHTML = `
+              <span class="stay-guest">${st.guest}</span>
+              <span class="stay-due num">${tot.due > 0 ? fmtDA(tot.due) : 'Soldé'}</span>
+            `;
+            btn.addEventListener('click', () => openDrawer(st.id));
+            td.appendChild(btn);
+          }
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      });
+
+      // Operations list
+      const opsBody = document.getElementById('ops-body');
+      opsBody.innerHTML = '';
+      const visIds = new Set(visRooms.map((r) => r.id));
+      stays.filter((s) => visIds.has(s.room)).forEach((s) => {
+        const tot = stayTotals(s);
+        const meta = statusMeta(s.status);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="num" style="font-weight:600">${s.room}</td>
+          <td><strong>${s.guest}</strong> <span style="color:var(--ink-muted);font-size:12px">· ${s.nationality}</span></td>
+          <td class="num">${s.len} nuits · ${s.meal}</td>
+          <td>${meta.label}</td>
+          <td style="color:${s.police.includes('À déclarer') ? 'var(--amber)' : 'var(--ink-muted)'};font-weight:${s.police.includes('À déclarer') ? '600' : '400'}">${s.police}</td>
+          <td class="right num" style="font-weight:600">${tot.due > 0 ? fmtDA(tot.due) : '0 DA'}</td>
+          <td class="right"><button class="text-link" type="button" data-open="${s.id}">Ouvrir folio</button></td>
+        `;
+        tr.querySelector('[data-open]').addEventListener('click', () => openDrawer(s.id));
+        opsBody.appendChild(tr);
+      });
+
+      // KPIs
+      const inHouse = stays.filter((s) => s.status === 'checked_in').length;
+      const arrivals = stays.filter((s) => s.status === 'confirmed' && s.start === 1).length;
+      const dirtyCount = rooms.filter((r) => r.hk === 'dirty').length;
+      document.getElementById('kpi-occ').textContent = `${Math.round((stays.filter((s) => s.status !== 'checked_out').length / rooms.length) * 100)}%`;
+      document.getElementById('kpi-mov').textContent = `${arrivals} / ${stays.filter((s) => s.status === 'checked_in' && s.start + s.len === 2).length}`;
+      document.getElementById('kpi-cash').textContent = fmtDA(totalCash);
+      document.getElementById('nav-count-stays').textContent = String(stays.length);
+      document.getElementById('nav-count-arr').textContent = String(arrivals);
+      document.getElementById('nav-count-dirty').textContent = String(dirtyCount);
+    }
+
+    function openDrawer(id) {
+      selectedId = id;
+      const s = stays.find((x) => x.id === id);
+      if (!s) return;
+      const tot = stayTotals(s);
+      const meta = statusMeta(s.status);
+      document.getElementById('dr-guest').textContent = s.guest;
+      document.getElementById('dr-meta').textContent = `${s.id} · Chambre ${s.room} · ${meta.label}`;
+      document.getElementById('dr-body').innerHTML = `
+        <div class="detail-group">
+          <h3>Identité & conformité</h3>
+          <div class="kv-row"><span class="kv-key">Nationalité</span><span class="kv-val">${s.nationality}</span></div>
+          <div class="kv-row"><span class="kv-key">Pièce d'identité</span><span class="kv-val num">${s.idDoc}</span></div>
+          <div class="kv-row"><span class="kv-key">Déclaration police 24h</span><span class="kv-val">${s.police}</span></div>
+          <div class="kv-row"><span class="kv-key">Formule</span><span class="kv-val">${s.meal} · ${s.len} nuits</span></div>
+        </div>
+        <div class="detail-group">
+          <h3>Détail financier (DZD)</h3>
+          <div class="kv-row"><span class="kv-key">Hébergement (${s.len} × ${fmtDA(s.rate)})</span><span class="kv-val num">${fmtDA(tot.gross)}</span></div>
+          <div class="kv-row"><span class="kv-key">Timbre fiscal espèces 2026 (${tot.stampRate}%)</span><span class="kv-val num">${fmtDA(tot.stamp)}</span></div>
+          <div class="kv-row"><span class="kv-key">Déjà encaissé</span><span class="kv-val num">${fmtDA(s.paid)}</span></div>
+          <div class="total-row"><span>Reste à payer</span><span class="num">${fmtDA(tot.due)}</span></div>
+        </div>
+      `;
+
+      const statusBtn = document.getElementById('dr-status-btn');
+      if (s.status === 'confirmed' || s.status === 'option') {
+        statusBtn.textContent = 'Effectuer Check-in';
+        statusBtn.disabled = false;
+      } else if (s.status === 'checked_in') {
+        statusBtn.textContent = 'Effectuer Check-out';
+        statusBtn.disabled = false;
+      } else {
+        statusBtn.textContent = 'Séjour clôturé';
+        statusBtn.disabled = true;
+      }
+      document.getElementById('dr-pay-btn').disabled = tot.due <= 0;
+      document.getElementById('drawer').classList.add('open');
+      document.getElementById('backdrop').classList.add('open');
+      render();
+    }
+
+    function closeDrawer() {
+      selectedId = null;
+      document.getElementById('drawer').classList.remove('open');
+      document.getElementById('backdrop').classList.remove('open');
+      render();
+    }
+
+    document.getElementById('close-drawer').addEventListener('click', closeDrawer);
+    document.getElementById('backdrop').addEventListener('click', closeDrawer);
+
+    document.getElementById('dr-status-btn').addEventListener('click', () => {
+      const s = stays.find((x) => x.id === selectedId);
+      if (!s) return;
+      if (s.status === 'confirmed' || s.status === 'option') {
+        s.status = 'checked_in';
+        showToast(`Check-in validé pour ${s.guest} (Chambre ${s.room})`);
+      } else if (s.status === 'checked_in') {
+        s.status = 'checked_out';
+        const rm = rooms.find((r) => r.id === s.room);
+        if (rm) { rm.hk = 'dirty'; rm.hkLabel = 'À nettoyer'; }
+        showToast(`Check-out effectué · Chambre ${s.room} passée à nettoyer`);
+      }
+      openDrawer(s.id);
+    });
+
+    document.getElementById('dr-pay-btn').addEventListener('click', () => {
+      const s = stays.find((x) => x.id === selectedId);
+      if (!s) return;
+      const tot = stayTotals(s);
+      if (tot.due <= 0) return;
+      s.paid += tot.due;
+      totalCash += tot.due;
+      showToast(`Règlement de ${fmtDA(tot.due)} enregistré · Folio soldé`);
+      openDrawer(s.id);
+    });
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFloor = btn.dataset.floor;
+        render();
+      });
+    });
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const label = btn.querySelector('span').textContent;
+        document.getElementById('view-title').textContent = label;
+        showToast(`Vue active : ${label}`);
+      });
+    });
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      searchTerm = e.target.value.trim();
+      render();
+    });
+
+    document.getElementById('new-booking-btn').addEventListener('click', () => {
+      const freeRoom = rooms.find((r) => r.hk !== 'ooo' && !stays.some((s) => s.room === r.id));
+      if (!freeRoom) {
+        showToast('Toutes les chambres disponibles sont déjà assignées sur cette démonstration');
+        return;
+      }
+      const next = {
+        id: `RES-240${stays.length + 1}`,
+        room: freeRoom.id,
+        guest: 'Nadia Bencheikh',
+        nationality: 'Algérienne',
+        idDoc: 'CIN 12837465',
+        start: 1,
+        len: 3,
+        rate: 11500,
+        status: 'confirmed',
+        paid: 0,
+        method: 'cash',
+        police: 'N/A',
+        meal: 'BB',
+      };
+      stays.push(next);
+      showToast(`Nouvelle réservation créée en chambre ${freeRoom.id}`);
+      openDrawer(next.id);
+    });
+
+    render();
+  </script>
+</body>
+</html>

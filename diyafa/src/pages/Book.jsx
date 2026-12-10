@@ -14,12 +14,15 @@ import {
   todayISO,
 } from '../utils.js'
 import { waDigits } from '../ical.js'
+import { computeSatimDeposit, sanitizeSatimConfig } from '../phase3Commercial.js'
+import { printSatimReceipt } from '../reports.js'
 
 export default function Book() {
   const api = useStore()
   const { state } = api
   const lang = state.lang
   const hotel = state.settings || {}
+  const satim = sanitizeSatimConfig(hotel.satim)
   const name = lang === 'ar' ? (hotel.hotelNameAr || hotel.hotelNameFr) : (hotel.hotelNameFr || hotel.hotelNameAr)
   const today = todayISO()
   const [checkIn, setCheckIn] = useState(today)
@@ -31,6 +34,8 @@ export default function Book() {
   const [lastName, setLastName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
+  const [payWithSatim, setPayWithSatim] = useState(false)
+  const [cardNetwork, setCardNetwork] = useState('CIB')
   const [err, setErr] = useState('')
   const [done, setDone] = useState(null)
 
@@ -47,6 +52,12 @@ export default function Book() {
   const picked = free.find((r) => r.id === roomId) || free[0]
   const tp = state.roomTypes.find((x) => x.id === picked?.typeId)
   const rate = suggestedRate(tp, adults, picked)
+  const stayTotal = rate * n
+  const depositAmount = satim.enabled ? computeSatimDeposit(stayTotal, satim.depositPct) : 0
+
+  const createdOrder = done?.satimOrderId
+    ? (state.satimOrders || []).find((o) => o.id === done.satimOrderId) || null
+    : null
 
   function send() {
     setErr('')
@@ -82,7 +93,18 @@ export default function Book() {
       setErr(t(lang, res.error || 'bookNoRoom'))
       return
     }
-    setDone({ room: picked.number, checkIn, checkOut, n })
+    let satimOrderId = ''
+    if (satim.enabled && payWithSatim && depositAmount > 0) {
+      satimOrderId = api.createSatimOrder({
+        resId: res.id,
+        guestName: `${lastName.trim()} ${firstName.trim()}`.trim(),
+        roomNumber: picked.number,
+        amountDzd: depositAmount,
+        cardNetwork,
+        note: 'Réservation directe Web',
+      })
+    }
+    setDone({ room: picked.number, checkIn, checkOut, n, satimOrderId, depositAmount })
   }
 
   function whatsapp() {
@@ -98,7 +120,7 @@ export default function Book() {
     ].filter(Boolean)
     const text = encodeURIComponent(lines.join('\n'))
     const url = digits ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`
-    window.open(url, '_blank')
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 
   if (!hotel.setupComplete) {
@@ -122,12 +144,56 @@ export default function Book() {
 
       {done ? (
         <div className="card">
-          <div className="card-b">
+          <div className="card-b fields">
             <h2>{t(lang, 'bookThanks')}</h2>
             <p>{t(lang, 'bookThanksHint')}</p>
-            <p style={{ marginTop: 8 }}>
+            <p style={{ marginTop: 4 }}>
               {t(lang, 'roomNo', { n: done.room })} · {formatDate(done.checkIn, lang)} → {formatDate(done.checkOut, lang)} · {done.n} {t(lang, 'nights')}
             </p>
+            {createdOrder && (
+              <div className="folio-box" style={{ marginTop: 10 }}>
+                <div className="folio-line">
+                  <span>{lang === 'ar' ? 'طلب الدفع الإلكتروني SATIM' : 'Ordre SATIM (CIB / Edahabia)'}</span>
+                  <b>{createdOrder.orderNumber}</b>
+                </div>
+                <div className="folio-line">
+                  <span>{lang === 'ar' ? 'المبلغ المطلوب' : 'Acompte en ligne'}</span>
+                  <b className="num">{money(createdOrder.amountDzd, lang)} · {createdOrder.cardNetwork}</b>
+                </div>
+                <div className="folio-line">
+                  <span>{t(lang, 'status')}</span>
+                  <span className={`pill ${createdOrder.status === 'paid' ? 'good' : 'warn'}`}>
+                    {createdOrder.status === 'paid'
+                      ? (lang === 'ar' ? 'مدفوع ومؤكد' : lang === 'en' ? 'Paid & Confirmed' : 'Payé & Confirmé')
+                      : (lang === 'ar' ? 'قيد الانتظار' : lang === 'en' ? 'Pending payment' : 'En attente de paiement')}
+                  </span>
+                </div>
+                <div className="row" style={{ marginTop: 10, flexWrap: 'wrap', gap: 8 }}>
+                  {createdOrder.status === 'pending' && createdOrder.mode === 'sandbox' && (
+                    <button
+                      type="button"
+                      className="btn gold sm"
+                      onClick={() => api.settleSatimOrder(createdOrder.id, { status: 'paid' })}
+                    >
+                      {lang === 'ar'
+                        ? 'محاكاة نجاح الدفع SATIM (Sandbox)'
+                        : lang === 'en'
+                          ? 'Simulate SATIM Approved Payment (Sandbox)'
+                          : 'Simuler paiement SATIM accepté (Sandbox)'}
+                    </button>
+                  )}
+                  {createdOrder.status === 'paid' && (
+                    <button
+                      type="button"
+                      className="btn gold sm"
+                      onClick={() => printSatimReceipt(state, createdOrder, lang)}
+                    >
+                      {lang === 'ar' ? 'طباعة وصل SATIM' : lang === 'en' ? 'Print SATIM Receipt' : 'Imprimer le reçu SATIM'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -172,7 +238,7 @@ export default function Book() {
           <div className="card-b">
             <div className="tiny muted" style={{ marginBottom: 8 }}>{n} {t(lang, 'nights')} · {free.length} {t(lang, 'planFreeList')}</div>
             {free.length === 0 && <p className="tiny" style={{ color: 'var(--bad)' }}>{t(lang, 'bookNoRoom')}</p>}
-            <div className="book-rooms">
+            <div className="book-rooms" style={{ maxHeight: 240, overflowY: 'auto', paddingRight: 4 }}>
               {free.map((r) => {
                 const type = state.roomTypes.find((x) => x.id === r.typeId)
                 const p = suggestedRate(type, adults, r)
@@ -191,9 +257,48 @@ export default function Book() {
               })}
             </div>
             {picked && (
-              <p style={{ marginTop: 10 }}>
-                {t(lang, 'totalTtc')} : <b className="num">{money(rate * n, lang)}</b>
-              </p>
+              <div className="folio-box" style={{ marginTop: 12 }}>
+                <div className="folio-line">
+                  <span>{t(lang, 'totalTtc')}</span>
+                  <b className="num">{money(stayTotal, lang)}</b>
+                </div>
+                {satim.enabled && depositAmount > 0 && (
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={payWithSatim}
+                        onChange={(e) => setPayWithSatim(e.target.checked)}
+                      />
+                      <span>
+                        {lang === 'ar'
+                          ? `دفع العربون عبر الإنترنت SATIM (${satim.depositPct}%) : ${money(depositAmount, lang)}`
+                          : lang === 'en'
+                            ? `Pay online deposit via SATIM CIB / Edahabia (${satim.depositPct}%): ${money(depositAmount, lang)}`
+                            : `Régler l’acompte en ligne par carte CIB / Edahabia — SATIM (${satim.depositPct}%) : ${money(depositAmount, lang)}`}
+                      </span>
+                    </label>
+                    {payWithSatim && (
+                      <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                        <button
+                          type="button"
+                          className={`btn sm ${cardNetwork === 'CIB' ? 'gold' : 'ghost'}`}
+                          onClick={() => setCardNetwork('CIB')}
+                        >
+                          Carte CIB
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn sm ${cardNetwork === 'EDAHABIA' ? 'gold' : 'ghost'}`}
+                          onClick={() => setCardNetwork('EDAHABIA')}
+                        >
+                          Carte Edahabia
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {err && <p className="tiny" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</p>}
             <div className="row" style={{ marginTop: 14 }}>

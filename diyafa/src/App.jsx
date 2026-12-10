@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { StoreProvider, useStore } from './store.jsx'
 import { t } from './i18n.js'
 import { Icon } from './icons.jsx'
-import { LangSwitch, ScrollPane, ThemeToggle, UiToggle } from './ui.jsx'
+import { LangSwitch, Modal, ScrollPane, ThemeToggle, UiToggle } from './ui.jsx'
 import { ReservationModal } from './ReservationModal.jsx'
+import { CommandPalette, cmdLabel } from './CommandPalette.jsx'
 import Login from './pages/Login.jsx'
 import Splash from './pages/Splash.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -23,34 +24,63 @@ import Restaurant from './pages/Restaurant.jsx'
 import Guide from './pages/Guide.jsx'
 import Book from './pages/Book.jsx'
 import Wizard from './pages/Wizard.jsx'
+import MobileOps from './pages/MobileOps.jsx'
 import { isPublicBook } from './ical.js'
-import { canPage, canSpace, homePage, homeSpace, pageSpaces, roleLabelKey } from './roles.js'
-import { addDays, formatDate, formatTime, hotelNotifs } from './utils.js'
+import { can, canPage, canSpace, homePage, homeSpace, pageSpaces, roleLabelKey } from './roles.js'
+import { addDays, computeStats, folio, formatDate, formatTime, guestName, hotelNotifs, safeLogoUrl } from './utils.js'
 
 const NAV = [
-  { id: 'owner', icon: 'chart', label: 'navOwner' },
-  { id: 'reports', icon: 'print', label: 'navReports' },
-  { id: 'settings', icon: 'settings', label: 'navSettings' },
-  { id: 'front', icon: 'desk', label: 'navFront' },
-  { id: 'dashboard', icon: 'layout', label: 'navDashboard' },
-  { id: 'planning', icon: 'calendar', label: 'navPlanning' },
-  { id: 'reservations', icon: 'book', label: 'navReservations' },
-  { id: 'groups', icon: 'users', label: 'navGroups' },
-  { id: 'rooms', icon: 'bed', label: 'navRooms' },
-  { id: 'maintenance', icon: 'settings', label: 'navMaintenance' },
-  { id: 'guests', icon: 'users', label: 'navGuests' },
-  { id: 'billing', icon: 'receipt', label: 'navBilling' },
-  { id: 'cash', icon: 'cash', label: 'navCash' },
-  { id: 'restaurant', icon: 'fork', label: 'spaceRestaurant' },
-  { id: 'guide', icon: 'info', label: 'navGuide' },
+  { id: 'owner', icon: 'chart', label: 'navOwner', group: 'admin' },
+  { id: 'reports', icon: 'print', label: 'navReports', group: 'admin' },
+  { id: 'settings', icon: 'settings', label: 'navSettings', group: 'admin' },
+  { id: 'front', icon: 'desk', label: 'navFront', group: 'ops' },
+  { id: 'dashboard', icon: 'layout', label: 'navDashboard', group: 'ops' },
+  { id: 'planning', icon: 'calendar', label: 'navPlanning', group: 'ops' },
+  { id: 'reservations', icon: 'book', label: 'navReservations', group: 'ops' },
+  { id: 'groups', icon: 'users', label: 'navGroups', group: 'ops' },
+  { id: 'rooms', icon: 'bed', label: 'navRooms', group: 'manage' },
+  { id: 'maintenance', icon: 'settings', label: 'navMaintenance', group: 'manage' },
+  { id: 'guests', icon: 'users', label: 'navGuests', group: 'manage' },
+  { id: 'billing', icon: 'receipt', label: 'navBilling', group: 'manage' },
+  { id: 'cash', icon: 'cash', label: 'navCash', group: 'manage' },
+  { id: 'restaurant', icon: 'fork', label: 'spaceRestaurant', group: 'ops' },
+  { id: 'guide', icon: 'info', label: 'navGuide', group: 'manage' },
 ]
+
+const NAV_GROUP_LABELS = {
+  ops: { fr: 'Opérations', en: 'Operations', ar: 'العمليات' },
+  manage: { fr: 'Gestion & Caisse', en: 'Rooms & Cash', ar: 'التسيير والصندوق' },
+  admin: { fr: 'Direction', en: 'Management', ar: 'الإدارة' },
+}
+
+const DONE_NOTIF_KEY = 'diyafa_notif_done_v1'
+
+function loadDoneNotifs() {
+  try { return new Set(JSON.parse(localStorage.getItem(DONE_NOTIF_KEY) || '[]')) } catch { return new Set() }
+}
+
+function saveDoneNotifs(set) {
+  try { localStorage.setItem(DONE_NOTIF_KEY, JSON.stringify([...set].slice(-400))) } catch { /* ignore */ }
+}
 
 function NotifBell({ lang, role, items, onGo }) {
   const [open, setOpen] = useState(false)
+  const [doneSet, setDoneSet] = useState(() => loadDoneNotifs())
+  const [showDone, setShowDone] = useState(false)
   const box = useRef(null)
-  const visible = items.filter((n) => canPage(role, n.page))
-  const n = visible.length
-  const tone = visible.some((x) => x.level === 'bad') ? 'bad' : visible.some((x) => x.level === 'warn') ? 'warn' : ''
+  const allowed = items.filter((n) => canPage(role, n.page))
+  const pending = allowed.filter((n) => !doneSet.has(n.id))
+  const visible = showDone ? allowed : pending
+  const n = pending.length
+  const tone = pending.some((x) => x.level === 'bad') ? 'bad' : pending.some((x) => x.level === 'warn') ? 'warn' : ''
+
+  function markDone(id) {
+    const next = new Set(doneSet)
+    next.add(id)
+    saveDoneNotifs(next)
+    setDoneSet(next)
+  }
+
   useEffect(() => {
     if (!open) return undefined
     const onDoc = (e) => {
@@ -77,26 +107,53 @@ function NotifBell({ lang, role, items, onGo }) {
       </button>
       {open && (
         <div className="notif-panel" role="menu">
-          <div className="notif-head">{t(lang, 'notifTitle')}</div>
+          <div className="notif-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>{t(lang, 'notifTitle')}</span>
+            {allowed.length > pending.length && (
+              <button
+                type="button"
+                className="btn sm ghost"
+                style={{ padding: '2px 8px', fontSize: 11 }}
+                onClick={() => setShowDone((v) => !v)}
+              >
+                {t(lang, 'notifResetDone')}
+              </button>
+            )}
+          </div>
           {visible.length === 0 && <div className="notif-empty">{t(lang, 'notifNone')}</div>}
-          {visible.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`notif-item ${item.level}`}
-              onClick={() => {
-                setOpen(false)
-                onGo(item)
-              }}
-            >
-              <span className="n-title">{t(lang, item.titleKey, item.vars || { n: item.n })}</span>
-              {item.sub ? (
-                <span className="n-sub">
-                  {item.titleKey === 'notifDayOpen' ? formatDate(item.sub, lang) : item.sub}
-                </span>
-              ) : null}
-            </button>
-          ))}
+          {visible.map((item) => {
+            const isDone = doneSet.has(item.id)
+            return (
+              <div key={item.id} style={{ display: 'flex', alignItems: 'stretch', borderBottom: '1px solid var(--line)' }}>
+                <button
+                  type="button"
+                  className={`notif-item ${item.level}`}
+                  style={{ flex: 1, opacity: isDone ? 0.55 : 1, border: 0 }}
+                  onClick={() => {
+                    setOpen(false)
+                    onGo(item)
+                  }}
+                >
+                  <span className="n-title">{t(lang, item.titleKey, item.vars || { n: item.n })}</span>
+                  {item.sub ? (
+                    <span className="n-sub">
+                      {item.titleKey === 'notifDayOpen' ? formatDate(item.sub, lang) : item.sub}
+                    </span>
+                  ) : null}
+                </button>
+                {!isDone && (
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    style={{ alignSelf: 'center', marginInlineEnd: 6, fontSize: 11, padding: '3px 7px' }}
+                    onClick={() => markDone(item.id)}
+                  >
+                    {t(lang, 'notifMarkDone')}
+                  </button>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>
@@ -194,7 +251,7 @@ function AccountModal({ onClose }) {
           </label>
           <label className="field">
             <span>{t(lang, 'newPassword')}</span>
-            <input className="input" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
         </div>
         <div className="modal-foot">
@@ -207,12 +264,17 @@ function AccountModal({ onClose }) {
 }
 
 function Shell() {
-  const { state, dispatch, setPage, setSpace, goBack, setLang, setTheme, setUi, logout, exportData, toast } = useStore()
+  const {
+    state, dispatch, setPage, setSpace, goBack, setLang, setTheme, setUi, logout, exportData, toast,
+    exitTraining, applyRestoreSandbox, exitRestoreSandbox, resolveSyncConflicts, retryHubSync, guestById, roomById, v2Hub,
+  } = useStore()
   const lang = state.lang
   const role = state.user?.role
   const [modal, setModal] = useState(null)
   const [account, setAccount] = useState(false)
-  const [q, setQ] = useState('')
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [conflictChoices, setConflictChoices] = useState({})
   const [now, setNow] = useState(() => Date.now())
   const [banners, setBanners] = useState([])
   const primedNotif = useRef(false)
@@ -226,7 +288,48 @@ function Shell() {
     if (role && !canPage(role, state.page)) dispatch({ type: 'REPAIR_PAGE' })
   }, [role, state.page, dispatch])
 
+  useEffect(() => {
+    const mins = Number(state.settings?.autoLockMin) || 0
+    if (mins <= 0 || !state.user) return undefined
+    let timer = null
+    const arm = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        logout()
+        toast('autoLockedMsg')
+      }, mins * 60 * 1000)
+    }
+    const events = ['pointerdown', 'keydown', 'touchstart']
+    events.forEach((ev) => window.addEventListener(ev, arm, { passive: true }))
+    arm()
+    return () => {
+      clearTimeout(timer)
+      events.forEach((ev) => window.removeEventListener(ev, arm))
+    }
+  }, [state.settings?.autoLockMin, state.user, logout, toast])
+
   const notifs = useMemo(() => hotelNotifs(state, now), [state, now])
+
+  const navCounts = useMemo(() => {
+    const st = computeStats(state, state.today)
+    const frontOps = (st.arrivals?.length || 0) + (st.departures?.length || 0)
+    const dirtyRooms = (state.rooms || []).filter(
+      (r) => r.typeId !== 'staff' && r.typeId !== 'depot' && (r.condition === 'dirty' || r.condition === 'cleaning'),
+    ).length
+    const openMaint = (state.maintenanceRequests || []).filter(
+      (m) => m.status !== 'resolved' && m.status !== 'closed',
+    ).length
+    const unpaidActive = (state.reservations || []).filter((r) => {
+      if (r.status !== 'checked_in' && r.status !== 'confirmed') return false
+      return (folio(r, state.settings)?.due || 0) > 0
+    }).length
+    return {
+      front: { count: frontOps, tone: '' },
+      rooms: { count: dirtyRooms, tone: dirtyRooms > 0 ? 'warn' : '' },
+      maintenance: { count: openMaint, tone: openMaint > 0 ? 'bad' : '' },
+      billing: { count: unpaidActive, tone: unpaidActive > 0 ? 'warn' : '' },
+    }
+  }, [state])
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 20000)
@@ -251,7 +354,7 @@ function Shell() {
       ...prev,
     ].slice(0, 4))
     playNotifSound()
-  }, [notifs])
+  }, [notifs, role])
 
   useEffect(() => {
     if (!banners.length) return undefined
@@ -268,23 +371,21 @@ function Shell() {
     }
   }
 
-  const hits = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    if (s.length < 2) return []
-    const guests = state.guests
-      .filter((g) => `${g.firstName} ${g.lastName} ${g.phone}`.toLowerCase().includes(s))
-      .slice(0, 5)
-      .map((g) => ({ type: 'guest', id: g.id, label: `${g.lastName} ${g.firstName}`, sub: g.phone }))
-    const rooms = state.rooms
-      .filter((r) => r.number.includes(s))
-      .slice(0, 4)
-      .map((r) => ({ type: 'room', id: r.id, label: r.number, sub: t(lang, 'room') }))
-    return [...rooms, ...guests]
-  }, [q, state.guests, state.rooms, lang])
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   function openNew(partial = {}) {
     const checkIn = partial.checkIn || state.today
     setModal({
+      ...partial,
       checkIn,
       checkOut: partial.checkOut || addDays(checkIn, 1),
       roomId: partial.roomId || '',
@@ -305,6 +406,7 @@ function Shell() {
     reservations: t(lang, 'navReservations'),
     groups: t(lang, 'navGroups'),
     rooms: t(lang, 'navRooms'),
+    maintenance: t(lang, 'navMaintenance'),
     guests: t(lang, 'navGuests'),
     billing: t(lang, 'navBilling'),
     cash: t(lang, 'navCash'),
@@ -314,9 +416,18 @@ function Shell() {
     restaurant: t(lang, 'spaceRestaurant'),
   }
 
+  const sidebarLogo = safeLogoUrl(state.settings?.logo)
+
   return (
     <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <aside className="sidebar">
+      {mobileNavOpen && (
+        <div
+          className="side-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside className={`sidebar ${mobileNavOpen ? 'open' : ''}`.trim()}>
         <div className="brand">
           <img src="./logo.png?v=helys" alt="HELYS" />
           <div>
@@ -324,7 +435,7 @@ function Shell() {
           </div>
         </div>
         <div className="hotel-chip" title={hotel}>
-          {state.settings?.logo ? <img src={state.settings.logo} alt="" /> : null}
+          {sidebarLogo ? <img src={sidebarLogo} alt="" /> : null}
           <div>
             <div>{hotel}</div>
             {state.settings?.stars > 0 && (
@@ -346,17 +457,64 @@ function Shell() {
             ))}
           </div>
         )}
+        {state.restoreSandbox && (
+          <div
+            role="status"
+            style={{
+              background: '#0f766e',
+              color: '#ffffff',
+              padding: '8px 16px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              fontWeight: 700,
+              fontSize: 13,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>
+              {lang === 'ar'
+                ? 'بيئة اختبار الاستعادة — البيانات الحقيقية محفوظة ولم تُستبدل بعد.'
+                : lang === 'en'
+                  ? 'Restore Sandbox Preview — live hotel data is untouched until you confirm.'
+                  : 'Bac à sable de restauration — vos données réelles sont intactes tant que vous ne confirmez pas.'}
+            </span>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn sm" style={{ background: '#ffffff', color: '#0f766e' }} onClick={applyRestoreSandbox}>
+                {lang === 'ar' ? 'تأكيد الاستعادة' : lang === 'en' ? 'Apply to production' : 'Appliquer en production'}
+              </button>
+              <button type="button" className="btn sm" style={{ background: '#134e4a', color: '#ffffff' }} onClick={exitRestoreSandbox}>
+                {lang === 'ar' ? 'إلغاء' : lang === 'en' ? 'Discard & return' : 'Annuler'}
+              </button>
+            </div>
+          </div>
+        )}
         <nav className="nav">
-          {nav.map((n) => (
-            <button
-              key={n.id}
-              className={`${state.page === n.id ? 'active' : ''} ${n.id === 'owner' ? 'nav-owner' : ''}`.trim()}
-              onClick={() => setPage(n.id)}
-            >
-              <Icon name={n.icon} size={22} />
-              {t(lang, n.label)}
-            </button>
-          ))}
+          {nav.map((n, idx) => {
+            const badge = navCounts[n.id]
+            const prevGroup = idx > 0 ? nav[idx - 1].group : null
+            const showGroup = n.group && n.group !== prevGroup && NAV_GROUP_LABELS[n.group]
+            return (
+              <Fragment key={n.id}>
+                {showGroup && (
+                  <div className="nav-group-title">
+                    {NAV_GROUP_LABELS[n.group][lang] || NAV_GROUP_LABELS[n.group].fr}
+                  </div>
+                )}
+                <button
+                  className={`${state.page === n.id ? 'active' : ''} ${n.id === 'owner' ? 'nav-owner' : ''}`.trim()}
+                  onClick={() => { setPage(n.id); setMobileNavOpen(false) }}
+                >
+                  <Icon name={n.icon} size={18} />
+                  <span className="nav-label-txt">{t(lang, n.label)}</span>
+                  {badge && badge.count > 0 && (
+                    <span className={`nav-count ${badge.tone}`.trim()}>{badge.count}</span>
+                  )}
+                </button>
+              </Fragment>
+            )
+          })}
         </nav>
         <div className="side-foot">
           <div className="avatar">{(state.user?.name || '?').split(' ').map((p) => p[0]).slice(0, 2).join('')}</div>
@@ -370,7 +528,90 @@ function Shell() {
         </div>
       </aside>
       <section className="main">
+        {state.trainingMode && (
+          <div
+            style={{
+              background: 'var(--gold)',
+              color: '#1b1404',
+              padding: '8px 16px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              fontWeight: 700,
+              fontSize: 13,
+            }}
+          >
+            <span>{t(lang, 'trainingBanner')}</span>
+            <button type="button" className="btn sm" style={{ background: '#1b1404', color: '#fff' }} onClick={exitTraining}>
+              {t(lang, 'trainingExit')}
+            </button>
+          </div>
+        )}
+        {state.restoreSandbox && (
+          <div
+            role="status"
+            style={{
+              background: '#0f766e',
+              color: '#ffffff',
+              padding: '8px 16px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              fontWeight: 700,
+              fontSize: 13,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>
+              {lang === 'ar'
+                ? 'بيئة اختبار الاستعادة — البيانات الحقيقية محفوظة ولم تُستبدل بعد.'
+                : lang === 'en'
+                  ? 'Restore Sandbox Preview — live hotel data is untouched until you confirm.'
+                  : 'Bac à sable de restauration — vos données réelles sont intactes tant que vous ne confirmez pas.'}
+            </span>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn sm" style={{ background: '#ffffff', color: '#0f766e' }} onClick={applyRestoreSandbox}>
+                {lang === 'ar' ? 'تأكيد الاستعادة' : lang === 'en' ? 'Apply to production' : 'Appliquer en production'}
+              </button>
+              <button type="button" className="btn sm" style={{ background: '#134e4a', color: '#ffffff' }} onClick={exitRestoreSandbox}>
+                {lang === 'ar' ? 'إلغاء' : lang === 'en' ? 'Discard & return' : 'Annuler'}
+              </button>
+            </div>
+          </div>
+        )}
+        {(state.settings?.syncMode === 'client' || v2Hub?.connected) && state.hubOffline && (
+          <div
+            role="alert"
+            style={{
+              background: '#9b2c2c',
+              color: '#ffffff',
+              padding: '8px 16px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              fontWeight: 700,
+              fontSize: 13,
+            }}
+          >
+            <span>{t(lang, 'hubOfflineBanner')}</span>
+            <button type="button" className="btn sm" style={{ background: '#ffffff', color: '#9b2c2c' }} onClick={() => retryHubSync?.()}>
+              {t(lang, 'hubOfflineRetry')}
+            </button>
+          </div>
+        )}
         <header className="topbar">
+          <button
+            type="button"
+            className="theme-toggle mobile-nav-btn"
+            aria-label="Menu"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((v) => !v)}
+          >
+            <Icon name="menu" size={18} />
+          </button>
           <button
             className="btn ghost sm back-btn"
             disabled={!(state.history || []).length && state.page === homePage(role)}
@@ -378,47 +619,42 @@ function Shell() {
             onClick={goBack}
           >
             <Icon name={lang === 'ar' ? 'chevR' : 'chevL'} size={18} />
-            {t(lang, 'back')}
+            <span className="hide-compact">{t(lang, 'back')}</span>
           </button>
           <h2>{titles[state.page]}</h2>
-          <div className="searchbox" style={{ position: 'relative' }}>
-            <Icon name="search" size={16} />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={t(lang, 'searchPh')}
-            />
-            {hits.length > 0 && (
-              <div className="drop" style={{ position: 'absolute', top: 38, insetInline: 0, background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 8, zIndex: 10 }}>
-                {hits.map((h) => (
-                  <button
-                    key={h.type + h.id}
-                    className="btn ghost"
-                    style={{ width: '100%', justifyContent: 'space-between', border: 0, borderRadius: 0 }}
-                    onClick={() => {
-                      setQ('')
-                      if (h.type === 'room') setPage('rooms')
-                      else setPage('guests')
-                    }}
-                  >
-                    <span>{h.label}</span>
-                    <span className="tiny muted">{h.sub}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="top-date">{formatDate(state.today, lang, { weekday: true })}</div>
+          <button
+            type="button"
+            className="searchbox cmd-trigger"
+            aria-label={cmdLabel(lang, 'placeholder')}
+            onClick={() => setCmdOpen(true)}
+          >
+            <Icon name="search" size={15} />
+            <span className="cmd-trigger-txt">{cmdLabel(lang, 'triggerPh')}</span>
+            <kbd className="cmd-kbd">Ctrl K</kbd>
+          </button>
+          <div className="top-date">{formatDate(state.today, lang, { short: true })}</div>
+          {(state.pendingSyncCount || 0) > 0 && (
+            <span className="pill bad">{t(lang, 'connOfflineQueue', { n: state.pendingSyncCount })}</span>
+          )}
           <span className="auto-save tiny muted" title={t(lang, 'autoBackupHint')}>
-            <i className="auto-dot" />
             {state.lastBackupAt ? t(lang, 'lastBackup', { t: formatTime(state.lastBackupAt, lang) }) : t(lang, 'autoSaved')}
           </span>
+          {can(role, 'editStay') && (
+            <button
+              className="btn gold sm top-new-btn"
+              title={t(lang, 'newReservation')}
+              onClick={() => openNew({ checkIn: state.today })}
+            >
+              <Icon name="plus" size={14} /> <span className="hide-compact">{t(lang, 'newReservation')}</span>
+            </button>
+          )}
           <button
-            className="btn ghost sm"
+            className="theme-toggle"
             title={t(lang, 'backupHint')}
+            aria-label={t(lang, 'backupNow')}
             onClick={() => { exportData(); toast(t(lang, 'backupOk')) }}
           >
-            <Icon name="download" size={16} /> {t(lang, 'backupNow')}
+            <Icon name="download" size={15} />
           </button>
           <NotifBell
             lang={lang}
@@ -454,7 +690,81 @@ function Shell() {
           onClose={() => setModal(null)}
         />
       )}
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        state={state}
+        navItems={NAV}
+        onSelectPage={(id) => {
+          const sp = pageSpaces(id)
+          if (sp.length && !sp.includes(space)) setSpace(sp[0])
+          setPage(id)
+        }}
+        onOpenRes={(r) => openRes(r)}
+        onOpenNew={(p) => openNew(p)}
+        onToggleTheme={() => setTheme(state.theme === 'dark' ? 'light' : 'dark')}
+      />
       {account && <AccountModal onClose={() => setAccount(false)} />}
+      {(state.syncConflicts || []).length > 0 && (
+        <Modal
+          wide
+          title={t(lang, 'syncConflictTitle')}
+          onClose={() => resolveSyncConflicts(conflictChoices)}
+          footer={(
+            <button
+              type="button"
+              className="btn gold"
+              onClick={() => {
+                resolveSyncConflicts(conflictChoices)
+                setConflictChoices({})
+              }}
+            >
+              {t(lang, 'syncApplyChoices')}
+            </button>
+          )}
+        >
+          <p className="tiny muted" style={{ marginBottom: 12 }}>{t(lang, 'syncConflictHint')}</p>
+          <div className="fields">
+            {(state.syncConflicts || []).map((c) => {
+              const choice = conflictChoices[c.resId] || 'remote'
+              const g = guestById(c.local?.guestId || c.remote?.guestId)
+              const rmL = roomById(c.local?.roomId)
+              const rmR = roomById(c.remote?.roomId)
+              return (
+                <div key={c.resId} className="folio-box">
+                  <b>{guestName(g)} · {c.resId}</b>
+                  <div className="fields two" style={{ marginTop: 8 }}>
+                    <label style={{ padding: 8, borderRadius: 8, border: choice === 'local' ? '2px solid var(--gold)' : '1px solid var(--line)', cursor: 'pointer' }}>
+                      <div className="row" style={{ gap: 6 }}>
+                        <input
+                          type="radio"
+                          name={`cf-${c.resId}`}
+                          checked={choice === 'local'}
+                          onChange={() => setConflictChoices((prev) => ({ ...prev, [c.resId]: 'local' }))}
+                        />
+                        <b>{t(lang, 'syncKeepLocal')}</b>
+                      </div>
+                      <div className="tiny muted">{t(lang, 'roomNo', { n: rmL?.number })} · {c.local?.checkIn} → {c.local?.checkOut} · {c.local?.status}</div>
+                    </label>
+                    <label style={{ padding: 8, borderRadius: 8, border: choice === 'remote' ? '2px solid var(--gold)' : '1px solid var(--line)', cursor: 'pointer' }}>
+                      <div className="row" style={{ gap: 6 }}>
+                        <input
+                          type="radio"
+                          name={`cf-${c.resId}`}
+                          checked={choice === 'remote'}
+                          onChange={() => setConflictChoices((prev) => ({ ...prev, [c.resId]: 'remote' }))}
+                        />
+                        <b>{t(lang, 'syncUseHub')}</b>
+                      </div>
+                      <div className="tiny muted">{t(lang, 'roomNo', { n: rmR?.number })} · {c.remote?.checkIn} → {c.remote?.checkOut} · {c.remote?.status}</div>
+                    </label>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </Modal>
+      )}
       <NotifBanners
         items={banners}
         lang={lang}
@@ -470,16 +780,49 @@ function Shell() {
   )
 }
 
+function isMobileOpsUrl() {
+  try {
+    const p = new URLSearchParams(window.location.search)
+    if (p.get('mobile') === 'ops') return true
+    if (String(window.location.hash || '').startsWith('#/mobile')) return true
+  } catch { /* ignore */ }
+  return false
+}
+
 function Root() {
   const { state } = useStore()
   const [pub, setPub] = useState(() => isPublicBook())
-  const [splash, setSplash] = useState(true)
+  const [mobileOps, setMobileOps] = useState(() => isMobileOpsUrl())
+  const [splash, setSplash] = useState(() => !isMobileOpsUrl())
   useEffect(() => {
-    const on = () => setPub(isPublicBook())
+    const on = () => {
+      setPub(isPublicBook())
+      setMobileOps(isMobileOpsUrl())
+    }
     window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
+    window.addEventListener('popstate', on)
+    return () => {
+      window.removeEventListener('hashchange', on)
+      window.removeEventListener('popstate', on)
+    }
   }, [])
   if (pub) return <Book />
+  if (mobileOps) {
+    return (
+      <MobileOps
+        onExit={() => {
+          try {
+            const u = new URL(window.location.href)
+            u.searchParams.delete('mobile')
+            if (u.hash.startsWith('#/mobile')) u.hash = ''
+            window.history.replaceState({}, '', u.toString())
+          } catch { /* ignore */ }
+          setMobileOps(false)
+          setSplash(false)
+        }}
+      />
+    )
+  }
   if (splash) {
     return (
       <Splash

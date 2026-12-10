@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { t } from '../i18n.js'
-import { Icon } from '../icons.jsx'
 import { Field } from '../ui.jsx'
 import { useStore } from '../store.jsx'
 import { formatDate, formatTime, guestName, money, todayISO } from '../utils.js'
 import { guessService, ticketGross, ticketPaid } from '../tables.js'
+import { EconomatStockPanel, RecipesAndShrinkagePanel } from '../Phase2Panels.jsx'
 
 const SVC = ['breakfast', 'lunch', 'dinner']
 const SVC_KEY = { breakfast: 'serviceBreakfast', lunch: 'serviceLunch', dinner: 'serviceDinner' }
@@ -22,6 +22,7 @@ export default function Restaurant() {
   const [payAmt, setPayAmt] = useState('')
   const [payMethod, setPayMethod] = useState('cash')
   const [roomId, setRoomId] = useState('')
+  const [subTab, setSubTab] = useState('pos')
 
   const tables = state.tables || []
   const table = tables.find((x) => x.id === sel) || null
@@ -58,6 +59,7 @@ export default function Restaurant() {
     const svc = fbServices.find((s) => s.id === lineId) || fbServices[0]
     if (!svc) return
     api.addTicketLine(ticket.id, {
+      serviceId: svc.id,
       desc: lang === 'ar' ? svc.nameAr : svc.nameFr,
       amount: svc.price,
       qty: 1,
@@ -90,6 +92,23 @@ export default function Restaurant() {
         </div>
       </div>
 
+      <div className="tabs underline-tabs" style={{ marginBottom: 14 }}>
+        <button className={subTab === 'pos' ? 'on' : ''} onClick={() => setSubTab('pos')}>
+          {lang === 'ar' ? 'القاعة والمبيعات (POS)' : lang === 'en' ? 'Floor & POS' : 'Salle & POS'}
+        </button>
+        <button className={subTab === 'stock' ? 'on' : ''} onClick={() => setSubTab('stock')}>
+          {lang === 'ar' ? 'المخزن والاقتصاد' : lang === 'en' ? 'Stockroom (Économat)' : 'Économat & Stocks'}
+        </button>
+        <button className={subTab === 'recipes' ? 'on' : ''} onClick={() => setSubTab('recipes')}>
+          {lang === 'ar' ? 'البطاقات التقنية والفاقد' : lang === 'en' ? 'Recipes & Shrinkage' : 'Fiches techniques & Coulage'}
+        </button>
+      </div>
+
+      {subTab === 'stock' && <EconomatStockPanel />}
+      {subTab === 'recipes' && <RecipesAndShrinkagePanel />}
+
+      {subTab === 'pos' && (
+      <>
       <div className="kpis">
         <div className="kpi good">
           <div className="lbl">{t(lang, 'covers')}</div>
@@ -260,6 +279,8 @@ export default function Restaurant() {
           </table>
         </div>
       </div>
+      </>
+      )}
     </div>
   )
 }
